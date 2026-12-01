@@ -55,6 +55,19 @@ public sealed class PatientReportArtifactsV2Controller : ControllerBase
         return _store.TryGet(artifactRef, out var bytes) ? File(bytes, "image/png") : NotFound();
     }
 
+    /// <summary>
+    /// Long-lived anonymous read of a generated report image.
+    /// The artifactRef is a content-addressed HMAC (patient scope + data snapshot + template version).
+    /// Possession of the full ref is the capability; no identity proof, no access_grant, no expiry.
+    /// </summary>
+    [HttpGet("/api/ai/shared-reports/{artifactRef}/content")]
+    public IActionResult SharedReportContent(string artifactRef)
+    {
+        Response.Headers["Cache-Control"] = "private, max-age=31536000, immutable";
+        Response.Headers["X-Content-Type-Options"] = "nosniff";
+        return _store.TryGet(artifactRef, out var bytes) ? File(bytes, "image/png") : NotFound();
+    }
+
     [HttpGet("/api/ai/patients/report-artifacts/{artifactRef}/content")]
     public async Task<IActionResult> Content(string artifactRef, [FromQuery(Name = "access_grant")] string? token, CancellationToken ct)
     {
