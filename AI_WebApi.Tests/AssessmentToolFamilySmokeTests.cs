@@ -59,6 +59,35 @@ public sealed class AssessmentToolFamilySmokeTests
     }
 
     [Fact]
+    public async Task Report_ref_keeps_the_v2_scope_prefix_required_by_chat_history()
+    {
+        var fixture = new Fixture();
+        var renderer = new Renderer();
+        var imageOptions = Options.Create(new IReGoToolOptions { ReportImage = new() { SigningKey = new string('r', 40) } });
+        var service = new AssessmentToolService(fixture, Options.Create(new AssessmentToolOptions { ReferenceSigningKey = new string('a', 40) }),
+            renderer, new EphemeralIReGoReportArtifactStore(imageOptions), imageOptions);
+        var access = new PatientAccessContext(new string('s', 40))
+        {
+            AnchorUserId = 100, Subject = "patient", DataScope = "all_tenants",
+            ScopeFingerprint = new string('f', 64)
+        };
+        var context = new TrustedPatientContext { PatientId = 100, Access = access };
+        var history = await service.ReadAsync("patient_history", context, new(), "smoke", default);
+        var reference = history.Data!.Records.Single(r => r.ScaleType == 1 && r.ReportedScore.HasValue).AssessmentRef;
+        var single = await service.ReadAsync("result_analysis", context,
+            new() { Selector = "assessment_ref", AssessmentRef = reference, ScaleType = 1 }, "smoke", default);
+        var report = await service.ReportAsync(false, context,
+            new() { Selector = "assessment_ref", AssessmentRef = reference, ExpectedSourceSnapshot = single.Data!.SourceSnapshot },
+            "https://example.test", "smoke", default);
+
+        Assert.NotNull(report.Data);
+        // Chat history re-reads by artifact_ref only for scope-bound reports.
+        Assert.StartsWith("irego_scope_v2_", report.Data!.ArtifactRef);
+        // The service URL stays stable; the HTTP filter adds the short-lived grant.
+        Assert.DoesNotContain("access_grant", report.Data.ImageUrl);
+    }
+
+    [Fact]
     public void Tool_family_catalog_smoke()
     {
         var ready = PatientToolFamilies.All.Where(f => f.ImplementationStatus == "implemented").ToArray();
