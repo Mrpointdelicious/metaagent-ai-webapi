@@ -3,6 +3,7 @@ using AI_WebApi.IServices.AITools;
 using AI_WebApi.Model.AITools;
 using AI_WebApi.Model.DTOs.AITools;
 using AI_WebApi.Services.AITools.IReGo;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Options;
 
@@ -62,7 +63,8 @@ public sealed class SharedReportLinkTests
 
     private static PatientReportArtifactsV2Controller Controller(IIReGoReportArtifactStore store) =>
         new(new StubResolver(), store,
-            Options.Create(new PatientAccessOptions { IdentitySigningKey = new string('k', 40) }));
+            Options.Create(new PatientAccessOptions { IdentitySigningKey = new string('k', 40) }))
+        { ControllerContext = new() { HttpContext = new DefaultHttpContext() } };
 
     private static EphemeralIReGoReportArtifactStore Store() =>
         new(Options.Create(new IReGoToolOptions
