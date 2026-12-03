@@ -1,37 +1,39 @@
+name: ai_webapi_scene
 services:
-  ai_webapi:
-    container_name: ai_webapi
-    image: ai_webapi:${AI_WEBAPI_IMAGE_TAG:-local}
+  ai_webapi_scene:
+    container_name: ai_webapi_scene
+    image: ai_webapi:20261130-chat-longurl
     build:
       context: .
       dockerfile: Dockerfile
       args:
-        RUNTIME_IMAGE: ${AI_WEBAPI_RUNTIME_IMAGE:-mcr.microsoft.com/dotnet/aspnet:6.0}
-        INSTALL_RUNTIME_DEPENDENCIES: ${AI_WEBAPI_INSTALL_RUNTIME_DEPENDENCIES:-true}
+        # 复用线上旧镜像当 runtime 底座：已含 chromium + 中文字体 + .NET 6，跳过 apt-get
+        # （USTC bullseye-security 已 EOL 且索引与 pool 不同步，会 404）
+        RUNTIME_IMAGE: ${AI_WEBAPI_RUNTIME_IMAGE:-ai_webapi:20261125-iretour-direct}
+        INSTALL_RUNTIME_DEPENDENCIES: ${AI_WEBAPI_INSTALL_RUNTIME_DEPENDENCIES:-false}
     restart: unless-stopped
     ports:
-      - "${AI_WEBAPI_PORT:-5043}:8080"
+      - "15043:8080"
     env_file:
       - .env.ai_webapi
     environment:
       ASPNETCORE_ENVIRONMENT: Production
-      PatientAccess__RequireIdentityProof: "true"
       TZ: Asia/Shanghai
     volumes:
       - ai_webapi_report_artifacts:/app/data/patient-reports
       - ai_webapi_hospital_report_artifacts:/app/data/hospital-operation-reports
     networks:
-      - mysql_net
-
+      meta_net:
+        aliases:
+          - ai_webapi
 networks:
-  mysql_net:
+  meta_net:
     external: true
-    name: mysql_default
-
+    name: meta_net
 volumes:
   ai_webapi_report_artifacts:
     external: true
-    name: ai_webapi_report_artifacts
+    name: ai_webapi_v2_ai_webapi_report_artifacts
   ai_webapi_hospital_report_artifacts:
     external: true
-    name: ai_webapi_hospital_report_artifacts
+    name: ai_webapi_v2_ai_webapi_hospital_report_artifacts
