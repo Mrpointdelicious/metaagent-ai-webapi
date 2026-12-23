@@ -82,37 +82,33 @@ public sealed class PatientV2ScopeFilter : IAsyncActionFilter
             if (description.Coverage == "partial" && json.Value<string>("status") == ToolStatuses.Success) json["status"] = ToolStatuses.Partial;
             if (json["data"] is JObject artifact && artifact.Value<string>("artifact_ref") is { } reference && reference.StartsWith("irego_scope_v2_", StringComparison.Ordinal))
             {
-                var nowUtc = DateTimeOffset.UtcNow;
-                var proof = PatientIdentityProofCodec.VerifyForAccess(system?.IdentityContextToken, _options, nowUtc);
-                if (proof == null && !_options.RequireIdentityProof)
-                {
-                    var nowSeconds = nowUtc.ToUnixTimeSeconds();
-                    var lifetime = Math.Clamp(_options.MaximumProofLifetimeSeconds, 30, 900);
-                    proof = new PatientIdentityProof
-                    {
-                        Purpose = "patient_rehab_v2",
-                        Subject = access.Subject,
-                        AnchorUserId = access.AnchorUserId,
-                        ActorRole = access.ActorRole,
-                        CurrentBusinessId = access.CurrentBusinessId,
-                        AllowAllTenants = access.DataScope == "all_tenants",
-                        IssuedAt = nowSeconds,
-                        ExpiresAt = nowSeconds + lifetime
-                    };
-                }
-                if (proof == null) { Fail(context, 401, "PATIENT_IDENTITY_PROOF_INVALID"); return; }
-                var expiry = Math.Min(nowUtc.AddMinutes(5).ToUnixTimeSeconds(), proof.ExpiresAt);
-                var grant = PatientArtifactGrantCodec.Issue(new(reference, access.ScopeFingerprint, access.DataScope, proof, expiry), _options.IdentitySigningKey);
+                // The report image is a capability URL: anyone holding the full artifact_ref can
+                // read the PNG forever. Never add access_grant or expires_at here.
                 var oldUrl = artifact.Value<string>("image_url");
-                var origin = Uri.TryCreate(oldUrl, UriKind.Absolute, out var original) ? original.GetLeftPart(UriPartial.Authority) : $"{context.HttpContext.Request.Scheme}://{context.HttpContext.Request.Host}";
-                var url = origin + "/api/ai/patients/report-artifacts/" + Uri.EscapeDataString(reference) + "/content?access_grant=" + Uri.EscapeDataString(grant);
+                var origin = Uri.TryCreate(oldUrl, UriKind.Absolute, out var original)
+                    ? original.GetLeftPart(UriPartial.Authority)
+                    : $"{context.HttpContext.Request.Scheme}://{context.HttpContext.Request.Host}";
+                var url = BuildSharedReportUrl(origin, reference, _options.ReportUrlPathPrefix);
                 artifact["image_url"] = url;
                 artifact["display_markdown"] = "![康复记录报告](" + url + ")";
-                artifact["expires_at"] = DateTimeOffset.FromUnixTimeSeconds(expiry);
+                artifact["expires_at"] = JValue.CreateNull();
             }
             response.Value = json; response.DeclaredType = null;
         }
         finally { _accessor.Current = null; context.HttpContext.Items.Remove(ContextItemKey); }
+    }
+
+    /// <summary>
+    /// Direct Kestrel: /api/ai/shared-reports/... ; nginx prefix /aiwebapi: /aiwebapi/ai/shared-reports/... .
+    /// </summary>
+    public static string BuildSharedReportUrl(string origin, string artifactRef, string? pathPrefix)
+    {
+        var originPart = (origin ?? string.Empty).TrimEnd('/');
+        var prefix = (pathPrefix ?? string.Empty).Trim().TrimEnd('/');
+        var path = string.IsNullOrEmpty(prefix)
+            ? "/api/ai/shared-reports/"
+            : prefix + "/ai/shared-reports/";
+        return originPart + path + Uri.EscapeDataString(artifactRef) + "/content";
     }
 
     private static void Fail(ActionExecutingContext context, int status, string code) => context.Result = new ObjectResult(

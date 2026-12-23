@@ -1,9 +1,13 @@
 using AI_WebApi.IServices.AITools;
+using AI_WebApi.Model.AITools;
 using AI_WebApi.Model.Domain.IReGo;
 using AI_WebApi.Model.DTOs.AITools;
 using AI_WebApi.Model.Entities;
 using AI_WebApi.Repository.AITools;
 using AI_WebApi.Services.AITools;
+using AI_WebApi.Services.AITools.PatientContext;
+using Microsoft.Extensions.Options;
+using Newtonsoft.Json;
 
 namespace AI_WebApi.Tests;
 
@@ -66,6 +70,49 @@ public sealed class PatientLayerServiceTests
     }
 
     [Fact]
+    public async Task ProfileNameRequiresAnExplicitPrefetchAndComesFromTheResolvedAccount()
+    {
+        using var db = new PatientAccessTestDatabase();
+        db.Db.Updateable<PatientEntity>().SetColumns(p => p.Name == " 叶青 ").Where(p => p.Id == 7).ExecuteCommand();
+        var request = JsonConvert.DeserializeObject<PatientProfileRequestDto>("""
+            {"include_salutation":true,"name":"ignored","phone":"ignored",
+             "system_context":{"user":"test-session","patient_identity":{"type":"login_name","value":"000007"}}}
+            """)!;
+        var settings = new PatientAccessOptions { IdentitySigningKey = PatientAccessContextTests.Key };
+        var resolver = new PatientAccessContextResolver(new PatientAccessRepository(db), Options.Create(settings));
+        Assert.False((await resolver.ResolveAsync(request.SystemContext, null, "r", default)).IsSuccess);
+        settings.RequireIdentityProof = false;
+        var resolved = await resolver.ResolveAsync(request.SystemContext, null, "r", default);
+        Assert.True(resolved.IsSuccess, resolved.ReasonCode);
+        var devices = new Devices();
+        var service = new PatientLayerService(new PatientLayerRepository(db), devices, devices);
+        var profile = await service.ProfileAsync(resolved.Context!, "r", default, request.IncludeSalutation);
+        Assert.Single(profile.Data!.Profile);
+        Assert.Equal("叶青", profile.Data.Profile["name"]);
+        var normal = await service.ProfileAsync(resolved.Context!, "r", default);
+        Assert.Empty(normal.Data!.Profile);
+    }
+
+    [Theory]
+    [InlineData("patient", 7, "叶青", true)]
+    [InlineData("doctor", 7, "叶青", false)]
+    [InlineData("student", 7, "叶青", false)]
+    [InlineData("patient", 8, "叶青", false)]
+    [InlineData("patient", 7, " ", false)]
+    public async Task SalutationRequiresTheMatchingPatientAndANonBlankName(string role, int anchor, string name, bool expected)
+    {
+        var context = new TrustedPatientContext
+        {
+            PatientId = 7, Access = new PatientAccessContext(PatientAccessContextTests.Key)
+            { AnchorUserId = anchor, ActorRole = role }
+        };
+        var devices = new Devices();
+        var service = new PatientLayerService(new Repository { Name = name }, devices, devices);
+        var response = await service.ProfileAsync(context, "r", default, includeSalutation: true);
+        Assert.Equal(expected, response.Data!.Profile.ContainsKey("name"));
+    }
+
+    [Fact]
     public async Task RehabUsesOneResolvedProjectContextAcrossDeviceFamilies()
     {
         var devices = new Devices();
@@ -107,7 +154,10 @@ public sealed class PatientLayerServiceTests
     private sealed class Repository : IPatientLayerRepository
     {
         public bool Deleted { get; init; }
-        public Task<PatientEntity?> PatientAsync(TrustedPatientContext context, CancellationToken ct) => Task.FromResult<PatientEntity?>(new() { Id = context.PatientId, IsDeleted = Deleted });
+        public string? Name { get; init; }
+        public Task<PatientEntity?> PatientAsync(TrustedPatientContext context, CancellationToken ct) =>
+            Task.FromResult<PatientEntity?>(new() { Id = context.PatientId, IsDeleted = Deleted,
+                Name = Name, LoginName = "not-a-name", UserDetails = """{"name":"ignored"}""" });
         public Task<(int, IReadOnlyList<PatientMedicalRow>)> MedicalAsync(TrustedPatientContext context, int page, int size, CancellationToken ct) => Task.FromResult<(int, IReadOnlyList<PatientMedicalRow>)>((3, new[] { new PatientMedicalRow
         { RecordId = 1, MedicalContent = "{\"DiseaseName\":\"诊断\",\"DoctorOrder\":\"原医嘱\"}" } }));
         public Task<(int, IReadOnlyList<PatientConsultationRecordDto>)> ConsultationsAsync(TrustedPatientContext context, int page, int size, CancellationToken ct) => Task.FromResult<(int, IReadOnlyList<PatientConsultationRecordDto>)>((0, Array.Empty<PatientConsultationRecordDto>()));

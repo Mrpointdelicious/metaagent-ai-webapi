@@ -22,8 +22,9 @@ public sealed class PatientLayerToolsController : ControllerBase
 
     [HttpPost("get_patient_profile", Name = "get_patient_profile")]
     public Task<ActionResult<ToolResponseDto<PatientProfileDto>>> Profile(
-        [FromBody] PatientLayerRequestDto? request, CancellationToken ct) => Execute(
-            "get_patient_profile", request, ct, (context, rid) => _service.ProfileAsync(context, rid, ct));
+        [FromBody] PatientProfileRequestDto? request, CancellationToken ct) => Execute(
+            "get_patient_profile", request, ct,
+            (context, rid) => _service.ProfileAsync(context, rid, ct, request!.IncludeSalutation));
 
     [HttpPost("get_patient_consultation", Name = "get_patient_consultation")]
     public Task<ActionResult<ToolResponseDto<PatientConsultationDto>>> Consultation(

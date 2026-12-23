@@ -89,13 +89,33 @@ public static class RecordTenantPresentation
             .Where(x => x.Record != null).GroupBy(x => x.Record, StringComparer.Ordinal).Select(g => g.First()).ToArray();
         if (records.Length == 0) return html;
         static string E(string? text) => WebUtility.HtmlEncode(text ?? "未记录");
-        var section = new StringBuilder("<section style=\"margin:20px 0;padding:18px;border:1px solid #cedce0;border-radius:12px;break-inside:avoid\"><h2>康复记录所属机构</h2><table style=\"width:100%;border-collapse:collapse\"><thead><tr><th>记录</th><th>记录时间</th><th>所属机构</th></tr></thead><tbody>");
+        // 固定列宽 + 显式左对齐，避免继承报告全局 th/td 样式导致列头与值错位。
+        var section = new StringBuilder("<section style=\"margin:20px 0;padding:18px;border:1px solid #cedce0;border-radius:12px;break-inside:avoid;background:#fff;color:#243b53\"><h2>康复记录所属机构</h2><table style=\"width:100%;border-collapse:collapse;table-layout:fixed\"><thead><tr><th style=\"width:8%;text-align:left;padding:6px 8px\">记录</th><th style=\"width:42%;text-align:left;padding:6px 8px\">记录时间</th><th style=\"width:50%;text-align:left;padding:6px 8px\">所属机构</th></tr></thead><tbody>");
         for (var i = 0; i < records.Length; i++)
-            section.Append("<tr><td>").Append(i + 1).Append("</td><td>").Append(E(records[i].Time?.ToString()))
-                .Append("</td><td>").Append(E(records[i].Tenant.Value<string>("display_name"))).Append("</td></tr>");
+            section.Append("<tr><td style=\"padding:6px 8px;text-align:left\">").Append(i + 1).Append("</td><td style=\"padding:6px 8px;text-align:left\">").Append(E(FormatRecordTime(records[i].Time)))
+                .Append("</td><td style=\"padding:6px 8px;text-align:left;word-break:break-word\">").Append(E(records[i].Tenant.Value<string>("display_name"))).Append("</td></tr>");
         section.Append("</tbody></table><p style=\"font-size:13px\">机构按每条历史记录的归属标注；记录时间范围不表示连续住院或治疗期间。</p></section>");
+        // 插在 hero 头部结束之后，避免把大标题和副标题拆开，也避免继承 hero 的深色渐变背景。
+        // 没有 header 的旧报告（如单测里的最小 HTML）才退回插到 </h1> 之后。
+        var headerEnd = html.IndexOf("</header>", StringComparison.OrdinalIgnoreCase);
+        if (headerEnd >= 0) return html.Insert(headerEnd + 9, section.ToString());
         var heading = html.IndexOf("</h1>", StringComparison.OrdinalIgnoreCase);
         return heading >= 0 ? html.Insert(heading + 5, section.ToString()) : section + html;
+    }
+
+    private static string FormatRecordTime(JToken? time)
+    {
+        if (time == null || time.Type == JTokenType.Null) return "未记录";
+        if (time is JValue value)
+        {
+            if (value.Value is DateTimeOffset dto) return dto.ToString("yyyy-MM-dd HH:mm");
+            if (value.Value is DateTime dt) return dt.ToString("yyyy-MM-dd HH:mm");
+        }
+        var text = time.ToString();
+        if (DateTimeOffset.TryParse(text, System.Globalization.CultureInfo.InvariantCulture,
+                System.Globalization.DateTimeStyles.RoundtripKind, out var parsed))
+            return parsed.ToString("yyyy-MM-dd HH:mm");
+        return text;
     }
 
     private static string? ReferenceOf(JObject item) => new[] { "record_ref", "session_ref", "assessment_ref", "plan_ref" }

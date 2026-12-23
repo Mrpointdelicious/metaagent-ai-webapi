@@ -8,6 +8,8 @@ namespace AI_WebApi.Repository.AITools;
 public sealed class AssessmentSource
 {
     public IReTourPatientEntity? Patient { get; init; }
+    /// <summary>dbuser row used only to populate report header facts; never enters the tool response.</summary>
+    public PatientEntity? PatientProfile { get; init; }
     public IReadOnlyList<RehabPlanEntity> Plans { get; init; } = Array.Empty<RehabPlanEntity>();
     public IReadOnlyList<RehabReportEntity> Reports { get; init; } = Array.Empty<RehabReportEntity>();
 }
@@ -29,6 +31,8 @@ public sealed class AssessmentDataRepository : IAssessmentDataRepository
         var patient = await _db.Queryable<IReTourPatientEntity>()
             .Where(p => p.Id == access.AnchorUserId && p.BusinessId == 0 && p.Status == 1 && p.IsDeleted == 0).FirstAsync(cancellationToken);
         if (patient == null) return new();
+        var profile = await _db.Queryable<PatientEntity>()
+            .Where(p => p.Id == access.AnchorUserId).FirstAsync(cancellationToken);
         var plans = await _db.Queryable<RehabPlanEntity>()
             .Where(p => p.UserId == access.AnchorUserId &&
                 p.DeviceId == -1 && (p.TemplateId == 0 || p.TemplateId == -1))
@@ -44,7 +48,7 @@ public sealed class AssessmentDataRepository : IAssessmentDataRepository
         var reports = ids.Length == 0 ? new List<RehabReportEntity>() : await _db.Queryable<RehabReportEntity>()
             .Where(r => ids.Contains(r.PlanId ?? 0)).Take(5001).ToListAsync(cancellationToken);
         if (reports.Count > 5000) throw new AssessmentReadLimitException();
-        return new() { Patient = patient, Plans = plans, Reports = reports };
+        return new() { Patient = patient, PatientProfile = profile, Plans = plans, Reports = reports };
     }
 }
 

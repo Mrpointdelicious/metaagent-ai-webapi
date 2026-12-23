@@ -1,4 +1,5 @@
 using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
 using Newtonsoft.Json.Serialization;
 
 namespace AI_WebApi.Model.DTOs.AITools;
@@ -80,6 +81,13 @@ public sealed class IReTourSessionResultDto
     public IReadOnlyList<IReTourMetricDto> Metrics { get; init; } =
         Array.Empty<IReTourMetricDto>();
     public IReTourRawEvidenceDto RawEvidence { get; init; } = new();
+
+    /// <summary>
+    /// Point-level evidence used only by the server-side HTML renderer.
+    /// It is intentionally hidden from tool responses: raw sensor arrays stay internal.
+    /// </summary>
+    [JsonIgnore]
+    public JObject? PathwayDetails { get; set; }
 }
 
 [JsonObject(NamingStrategyType = typeof(SnakeCaseNamingStrategy))]

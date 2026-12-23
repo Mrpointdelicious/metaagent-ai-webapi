@@ -103,12 +103,35 @@ public sealed class AssessmentItemDto
     public decimal? Score { get; init; }
     public decimal? MaxScore { get; init; }
     public bool Answered { get; init; }
+    /// <summary>Question stem recorded by the source report; null when the source omitted it.</summary>
+    public string? QuestionText { get; init; }
+    /// <summary>All option labels in source order, split from the pipe-delimited answer field.</summary>
+    public IReadOnlyList<string> Options { get; init; } = Array.Empty<string>();
+    /// <summary>Source option scores in the same order as <see cref="Options"/>.</summary>
+    public IReadOnlyList<decimal> OptionScores { get; init; } = Array.Empty<decimal>();
+}
+
+/// <summary>Patient facts used only by the report renderer; not part of the tool response contract.</summary>
+[JsonObject(NamingStrategyType = typeof(SnakeCaseNamingStrategy))]
+public sealed class AssessmentPatientProfileDto
+{
+    public string Name { get; set; } = string.Empty;
+    public string Account { get; set; } = string.Empty;
+    public string Gender { get; set; } = string.Empty;
+    public string Education { get; set; } = string.Empty;
+    public string Age { get; set; } = string.Empty;
+    public string BedNo { get; set; } = string.Empty;
+    public string Department { get; set; } = string.Empty;
+    public string CheckDate { get; set; } = string.Empty;
 }
 
 
 [JsonObject(NamingStrategyType = typeof(SnakeCaseNamingStrategy))]
 public sealed class AssessmentToolDataDto
 {
+    /// <summary>Renderer-only patient facts; deliberately excluded from the model-facing response.</summary>
+    [JsonIgnore]
+    public AssessmentPatientProfileDto Patient { get; set; } = new();
     public string ObjectType { get; init; } = "online_assessment";
     public string SourceSystem { get; init; } = "project";
     public string SourceSnapshot { get; set; } = string.Empty;

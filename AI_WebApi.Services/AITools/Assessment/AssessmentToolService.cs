@@ -24,7 +24,7 @@ public sealed class AssessmentToolService : IAssessmentToolService
     private static readonly string[] Limitations =
     {
         "总分为源报告记录值；仅 AD8 可用选项分值复算校验，其余量表的计分方向、分界值与校正规则尚未核验。",
-        "题目与选项原文不进入患者投影；逐题作答只在部分量表、部分报告格式中有记录。",
+        "题目与选项原文仅在源报告有记录时向患者还原；部分量表、部分报告格式没有逐题数据。",
         "报告上传时间与测评实际发生时间可能不同；计划日期不代表已完成测评。"
     };
 
@@ -77,6 +77,7 @@ public sealed class AssessmentToolService : IAssessmentToolService
         if (contextRead) reasons.AddRange(rows.SelectMany(p => p.Record.ReasonCodes).Distinct());
         var data = new AssessmentToolDataDto
         {
+            Patient = BuildPatientProfile(source.PatientProfile),
             Counts = new Dictionary<string, int>
             {
                 ["record_count"] = rows.Length, ["readable_total_count"] = rows.Count(p => p.Record.ReportedScore.HasValue),
@@ -112,11 +113,12 @@ public sealed class AssessmentToolService : IAssessmentToolService
                 NextChecks = new[]
                 {
                     "先核对量表版本、计分方向与分界值，再开放同量表的数值变化与任何正常/异常判断。",
-                    "逐题展示范围尚未确认：题目与选项原文仍不进入患者投影。",
+                    "逐题题目与选项取自源报告；源报告未记录时只显示题号与作答状态。",
                     "来源冲突、总分与复算不一致时，核对原始记录后再对外解释。"
                 }
             }
         };
+        data.Patient.CheckDate = records.FirstOrDefault()?.RecordedAt?.ToString("yyyy-MM-dd") ?? "未记录";
         var snapshotRows = contextRead ? rows : selected;
         data.SourceSnapshot = Hash(JsonConvert.SerializeObject(new
         {
@@ -269,6 +271,7 @@ public sealed class AssessmentToolService : IAssessmentToolService
         if (string.IsNullOrEmpty(title)) throw new JsonReaderException("Legacy assessment summary without title");
         if (!TryDecimal(json["score"], out var score)) throw new JsonReaderException("Legacy assessment summary without numeric score");
         var questions = json["questionList"] as JArray;
+        var optionTexts = json["answerList"] as JArray;
         var optionScores = json["scoreList"] as JArray;
         var selections = json["selectList"] as JArray;
         if (questions is { Count: < 1 or > 500 }) throw new JsonReaderException("Unsupported question count");
@@ -276,7 +279,7 @@ public sealed class AssessmentToolService : IAssessmentToolService
         if (questionCount is < 1 or > 500) throw new JsonReaderException("Unsupported question count");
         return new ParsedReport("legacy_scale_summary_v1", score, "score", title, questionCount,
             CountAnswered(selections, questionCount), selections is { Count: > 0 }, Recompute(selections, optionScores, questionCount),
-            BuildItems(selections, optionScores, questionCount));
+            BuildItems(selections, optionScores, questions, optionTexts, questionCount));
     }
 
     private static ParsedReport ParseModernSummary(JObject json, bool lower)
@@ -291,11 +294,12 @@ public sealed class AssessmentToolService : IAssessmentToolService
             : json["OptionsScore"] != null ? "options_score_total_v1"
             : json["OptionScore"] != null ? "option_score_total_v1"
             : "observed_total_v1";
+        var optionTexts = (json[lower ? "options" : "Options"] as JArray) ?? (json[lower ? "answerList" : "AnswerList"] as JArray);
         var optionScores = (json["OptionsScore"] as JArray) ?? (json["OptionScore"] as JArray) ?? (json["scoreList"] as JArray);
         var selections = (json["OptionProblem"] as JArray) ?? (json["selectList"] as JArray);
         return new ParsedReport(schema, score, lower ? "score" : "Score", title.Value<string>()!.Trim(), array.Count,
             CountAnswered(selections, array.Count), selections is { Count: > 0 }, Recompute(selections, optionScores, array.Count),
-            BuildItems(selections, optionScores, array.Count));
+            BuildItems(selections, optionScores, array, optionTexts, array.Count));
     }
 
     private static bool TryDecimal(JToken? token, out decimal value)
@@ -345,7 +349,8 @@ public sealed class AssessmentToolService : IAssessmentToolService
     /// Projects per-item facts for display. Returns an empty list when the source never
     /// recorded selections, so callers can distinguish "not recorded" from "all unanswered".
     /// </summary>
-    private static IReadOnlyList<AssessmentItemDto> BuildItems(JArray? selections, JArray? optionScores, int questionCount)
+    private static IReadOnlyList<AssessmentItemDto> BuildItems(JArray? selections, JArray? optionScores,
+        JArray? questions, JArray? optionTexts, int questionCount)
     {
         if (selections is null || selections.Count == 0 || questionCount <= 0) return Array.Empty<AssessmentItemDto>();
         var count = Math.Min(questionCount, MaxItemDetail);
@@ -363,11 +368,40 @@ public sealed class AssessmentToolService : IAssessmentToolService
                 OptionIndex = option,
                 Score = option.HasValue && parts is not null && option.Value < parts.Count ? parts[option.Value] : null,
                 MaxScore = parts is { Count: > 0 } ? parts.Max() : null,
-                Answered = option.HasValue
+                Answered = option.HasValue,
+                QuestionText = CleanQuestion(questions is { Count: > 0 } && i < questions.Count ? questions[i] : null),
+                Options = SplitOptions(optionTexts is { Count: > 0 } && i < optionTexts.Count ? optionTexts[i] : null),
+                OptionScores = parts ?? Array.Empty<decimal>()
             });
         }
         return items;
     }
+
+    private static string? CleanQuestion(JToken? token)
+    {
+        var text = Text(token);
+        if (string.IsNullOrEmpty(text)) return null;
+        foreach (var prefix in new[] { "Q:", "Q：", "Q.", "q:", "q." })
+            if (text.StartsWith(prefix, StringComparison.Ordinal)) return text[prefix.Length..].Trim();
+        if (text.Length > 1 && (text[0] == 'Q' || text[0] == 'q') && char.IsDigit(text[1]))
+            return text[1..].Trim();
+        return text;
+    }
+
+    private static IReadOnlyList<string> SplitOptions(JToken? token)
+    {
+        var text = Text(token);
+        if (string.IsNullOrEmpty(text)) return Array.Empty<string>();
+        return text.Split('|').Select(x => x.Trim()).Where(x => x.Length > 0).ToArray();
+    }
+
+    private static string? Text(JToken? token) => token switch
+    {
+        null => null,
+        JValue value when value.Type == JTokenType.String => value.Value<string>(),
+        JValue value when value.Type == JTokenType.Null => null,
+        _ => token.ToString()
+    };
 
     /// <summary>Splits one item's "1|0|0.5" option-score template into decimals.</summary>
     private static IReadOnlyList<decimal>? OptionScoreParts(JArray? optionScores, int index)
@@ -383,6 +417,43 @@ public sealed class AssessmentToolService : IAssessmentToolService
             parts.Add(value);
         }
         return parts;
+    }
+
+    /// <summary>
+    /// Patient identity fields for the report header. Missing facts stay blank; the renderer
+    /// turns them into "未记录" rather than guessing a value.
+    /// </summary>
+    private static AssessmentPatientProfileDto BuildPatientProfile(PatientEntity? patient)
+    {
+        JObject? details = null;
+        try
+        {
+            if (!string.IsNullOrWhiteSpace(patient?.UserDetails)) details = ReadJson(patient!.UserDetails);
+        }
+        catch (JsonException) { }
+        var nested = details?["patientInfo"] as JObject;
+        string? Pick(params string[] keys)
+        {
+            foreach (var key in keys)
+            {
+                var token = details?[key] ?? nested?[key];
+                if (token is not JValue value || value.Type == JTokenType.Null) continue;
+                var text = value.Value<string>()?.Trim();
+                if (!string.IsNullOrEmpty(text) && text != "0") return text;
+            }
+            return null;
+        }
+        return new AssessmentPatientProfileDto
+        {
+            Name = patient?.Name?.Trim() ?? string.Empty,
+            Account = patient is null ? string.Empty
+                : string.IsNullOrWhiteSpace(patient.LoginName) ? patient.Phone?.Trim() ?? string.Empty : patient.LoginName.Trim(),
+            Gender = Pick("sex", "Sex", "gender", "Gender") ?? string.Empty,
+            Education = Pick("degree", "Degree") ?? string.Empty,
+            Age = Pick("age", "Age") ?? string.Empty,
+            BedNo = Pick("bedNumber", "BedNumber", "bedNo") ?? string.Empty,
+            Department = Pick("departmentName", "department", "Department") ?? string.Empty
+        };
     }
 
     public async Task<ToolResponseDto<AssessmentReportArtifactDto>> ReportAsync(bool longitudinal, TrustedPatientContext context,

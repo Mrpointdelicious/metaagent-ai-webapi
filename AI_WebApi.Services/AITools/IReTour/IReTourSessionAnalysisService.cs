@@ -5,6 +5,8 @@ using AI_WebApi.Model.Domain.IReTour;
 using AI_WebApi.Model.DTOs.AITools;
 using AI_WebApi.Model.Entities;
 using Microsoft.Extensions.Options;
+using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
 
 namespace AI_WebApi.Services.AITools.IReTour;
 
@@ -155,7 +157,8 @@ public sealed class IReTourSessionAnalysisService : IIReTourSessionAnalysisServi
                     Available = selected.RawEvidenceAvailable,
                     SourceTypes = selected.RawSourceTypes,
                     ReturnedToModel = false
-                }
+                },
+                PathwayDetails = ParsePathwayDetails(summaryRow?.Details)
             },
             Quality = new IReTourSessionQualityDto
             {
@@ -224,6 +227,25 @@ public sealed class IReTourSessionAnalysisService : IIReTourSessionAnalysisServi
         }
 
         return null;
+    }
+
+    private static JObject? ParsePathwayDetails(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json)) return null;
+        try
+        {
+            using var reader = new JsonTextReader(new StringReader(json))
+            {
+                MaxDepth = 32,
+                DateParseHandling = DateParseHandling.None,
+                FloatParseHandling = FloatParseHandling.Decimal
+            };
+            return JObject.Load(reader);
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
     }
 
     private static string StateConfidence(IReTourEvaluatedSession session) =>

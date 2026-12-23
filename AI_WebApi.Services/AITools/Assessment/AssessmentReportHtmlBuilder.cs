@@ -6,300 +6,293 @@ using AI_WebApi.Model.DTOs.AITools;
 namespace AI_WebApi.Services.AITools.Assessment;
 
 /// <summary>
-/// Renders the assessment report as a single self-contained HTML document.
-/// Everything is inline CSS / SVG / conic-gradient: the PNG renderer loads the page with
-/// no network access, so external chart libraries would render an empty canvas.
+/// Renders the assessment report with the shared pink iRecog template.
+/// Everything is inline CSS/SVG: the PNG renderer loads the page with no network access,
+/// so no JavaScript or external chart library is used.
 /// </summary>
 public static class AssessmentReportHtmlBuilder
 {
-    private static readonly string[] Palette = { "#249b91", "#2789b5", "#7669c8", "#f2a51f", "#db6d77", "#55a968" };
-
     public static string Build(AssessmentToolDataDto data)
     {
-        var primary = data.Records.FirstOrDefault();
-        var html = new StringBuilder(16 * 1024);
+        var record = data.Records.FirstOrDefault();
+        var html = new StringBuilder(20 * 1024);
         html.Append("<!doctype html><html lang=\"zh-CN\"><head><meta charset=\"utf-8\">");
         html.Append("<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">");
         html.Append("<style>").Append(Styles).Append("</style></head><body><article class=\"report\">");
-        BuildHero(html, data, primary);
-        html.Append("<main>");
-        BuildOverview(html, primary);
-        BuildStandard(html, primary);
-        BuildItems(html, data, primary);
-        BuildDisclaimer(html, data);
-        html.Append("</main>");
-        BuildFooter(html, primary);
+        BuildHeader(html, data, record);
+        BuildPatientBar(html, data, record);
+        html.Append("<main><section class=\"train\">");
+        BuildTrainTitle(html, record);
+        BuildMetrics(html, record);
+        BuildVisualization(html, record);
+        BuildInsight(html, data, record);
+        html.Append("</section></main>");
         html.Append("</article></body></html>");
         return html.ToString();
     }
 
-    private static void BuildHero(StringBuilder html, AssessmentToolDataDto data, AssessmentRecordDto? primary)
+    private static void BuildHeader(StringBuilder html, AssessmentToolDataDto data, AssessmentRecordDto? record)
     {
-        html.Append("<header class=\"hero\"><div class=\"eyebrow\">ONLINE ASSESSMENT · SINGLE SCALE REPORT</div>");
-        html.Append("<h1>量表测评报告</h1><div class=\"hero-sub\">本次线上量表作答与源报告分数</div>");
-        html.Append("<div class=\"hero-meta\">");
-        Fact(html, "记录时间", Time(primary));
-        Fact(html, "量表", primary?.ScaleName ?? "待识别量表");
-        Fact(html, "评分状态", ScoringLabel(primary));
-        Fact(html, "题目数", primary is { QuestionCount: > 0 } ? $"{primary.QuestionCount} 题" : "未记录");
-        html.Append("</div></header>");
+        html.Append("<header class=\"report-header\"><h1>iRecog 量表报告</h1><p>")
+            .Append(E(record?.ScaleName ?? "待识别量表"))
+            .Append(" · 通用模板 v3.0</p></header>");
     }
 
-    private static void BuildOverview(StringBuilder html, AssessmentRecordDto? record)
+    private static void BuildPatientBar(StringBuilder html, AssessmentToolDataDto data, AssessmentRecordDto? record)
     {
-        html.Append(SectionHead("01 · 测评总览", "测评总览"));
-        html.Append("<div class=\"overview\">");
-
-        html.Append("<div class=\"panel\"><div class=\"panel-title\">本次得分</div>");
-        if (record?.ReportedScore is { } score)
-        {
-            html.Append("<div class=\"score-row\"><strong>").Append(Num(score)).Append("</strong>");
-            if (record.ScaleMaxScore is { } max) html.Append("<span>/ ").Append(Num(max)).Append(" 分</span>");
-            else html.Append("<span>分</span>");
-            html.Append("</div>");
-            html.Append("<div class=\"badges\">");
-            html.Append("<span class=\"badge ").Append(record.ScoringStatus == "verified_option_sum" ? "ok" : "warn").Append("\">")
-                .Append(E(ScoringBadge(record))).Append("</span>");
-            if (record.RecomputedScore is { } recomputed)
-                html.Append("<span class=\"badge ").Append(recomputed == score ? "ok" : "danger").Append("\">")
-                    .Append(recomputed == score ? "复算一致" : "复算不一致").Append("</span>");
-            html.Append("</div>");
-        }
-        else
-        {
-            html.Append("<div class=\"score-row\"><strong>—</strong><span>缺少可核验总分</span></div>");
-            html.Append("<div class=\"badges\"><span class=\"badge danger\">").Append(E(StateLabel(record))).Append("</span></div>");
-        }
-
-        if (record is { QuestionCount: > 0 })
-        {
-            var answered = record.AnsweredItemCount;
-            var rate = answered is { } a ? Math.Clamp((double)a / record.QuestionCount * 100, 0, 100) : 0;
-            html.Append("<div class=\"completion-row\"><span>作答完成度</span><strong>")
-                .Append(answered is { } done ? $"{done} / {record.QuestionCount} 题" : "未记录逐题作答")
-                .Append("</strong></div><div class=\"bar\"><i style=\"width:")
-                .Append(rate.ToString("0.##", CultureInfo.InvariantCulture)).Append("%\"></i></div>");
-        }
-
-        if (record?.Interpretation is { } reading)
-        {
-            html.Append("<div class=\"reading\"><strong>").Append(E(reading.BandLabel)).Append("</strong><p>")
-                .Append(E(reading.Summary)).Append("</p></div>");
-        }
-
+        var patient = data.Patient;
+        var checkDate = string.IsNullOrWhiteSpace(patient.CheckDate)
+            ? record?.RecordedAt?.ToString("yyyy-MM-dd") ?? "未记录"
+            : patient.CheckDate;
+        html.Append("<div class=\"patient-bar\">");
+        Field(html, "姓名", patient.Name);
+        Field(html, "账号", patient.Account);
+        Field(html, "性别", patient.Gender);
+        Field(html, "学历", patient.Education);
+        Field(html, "年龄", patient.Age);
+        Field(html, "住院号", string.Empty);
+        Field(html, "检查日期", checkDate);
+        Field(html, "科室", patient.Department);
+        Field(html, "床号", patient.BedNo);
         html.Append("</div>");
-        BuildRatePanel(html, record);
-        html.Append("</div></section>");
     }
 
-    private static void BuildRatePanel(StringBuilder html, AssessmentRecordDto? record)
+    private static void BuildTrainTitle(StringBuilder html, AssessmentRecordDto? record)
     {
-        html.Append("<div class=\"panel\"><div class=\"panel-title\">得分占比</div>");
-        if (record?.ReportedScore is not { } score || record.ScaleMaxScore is not { } max || max <= 0)
-        {
-            html.Append("<div class=\"empty\">该量表尚未确认满分，暂不计算得分率</div></div>");
-            return;
-        }
-
-        var percent = Math.Clamp((double)(score / max) * 100, 0, 100);
-        html.Append("<div class=\"donut-wrap\"><div class=\"donut\" style=\"background:conic-gradient(")
-            .Append(Palette[0]).Append(' ').Append(percent.ToString("0.##", CultureInfo.InvariantCulture)).Append("%, #e3ecef ")
-            .Append(percent.ToString("0.##", CultureInfo.InvariantCulture)).Append("% 100%)\"><div><strong>")
-            .Append(percent.ToString("0.#", CultureInfo.InvariantCulture)).Append("%</strong><span>得分率</span></div></div>");
-        html.Append("<div class=\"legend\"><span><i style=\"background:").Append(Palette[0]).Append("\"></i>已得 ")
-            .Append(Num(score)).Append(" 分</span><span><i style=\"background:#e3ecef\"></i>未得 ")
-            .Append(Num(max - score)).Append(" 分</span></div></div></div>");
+        html.Append("<div class=\"train-title\"><i></i><h2>")
+            .Append(E(record?.ScaleName ?? "待识别量表"))
+            .Append("</h2><span>").Append(E(DomainLabel(record))).Append("</span></div>");
     }
 
-    private static void BuildStandard(StringBuilder html, AssessmentRecordDto? record)
+    private static void BuildMetrics(StringBuilder html, AssessmentRecordDto? record)
     {
-        html.Append(SectionHead("02 · 评分标准与解读", "评分标准与解读"));
-        html.Append("<div class=\"panel wide\">");
-        if (record?.ScaleType is not { } type || AssessmentInterpretationRules.Describe(type) is not { } standard)
-        {
-            html.Append("<div class=\"empty\">该量表尚未建立可追溯的评判标准，仅呈现分数，不做解读。</div></div></section>");
-            return;
-        }
-
-        html.Append("<div class=\"standard-head\"><span>满分 ").Append(Num(standard.MaxScore)).Append(" 分</span>")
-            .Append("<span class=\"badge ").Append(standard.IsBlocked ? "warn" : "ok").Append("\">")
-            .Append(E(EvidenceLabel(standard.EvidenceStatus))).Append("</span></div>");
-
-        if (standard.IsBlocked)
-            html.Append("<div class=\"empty\">依据不足，未做判读（原因见 01 区）。</div>");
-        else
-        {
-            html.Append("<table class=\"bands\"><tr><th>区间</th><th>分级</th><th>说明</th></tr>");
-            foreach (var band in standard.Bands)
-            {
-                var active = record.ReportedScore is { } score && score >= band.Min && score <= band.Max;
-                html.Append("<tr class=\"").Append(active ? "active" : string.Empty).Append("\"><td>")
-                    .Append(Num(band.Min)).Append(" – ").Append(Num(band.Max)).Append("</td><td>")
-                    .Append(E(band.Label)).Append("</td><td>").Append(E(band.Text)).Append("</td></tr>");
-            }
-            html.Append("</table>");
-        }
-
-        html.Append("<div class=\"basis\"><div class=\"basis-title\">解读依据</div><ul>");
-        foreach (var line in standard.Basis) html.Append("<li>").Append(E(line)).Append("</li>");
-        html.Append("</ul></div>");
-        html.Append("<div class=\"basis\"><div class=\"basis-title\">使用限制</div><ul>");
-        foreach (var line in standard.Cautions) html.Append("<li>").Append(E(line)).Append("</li>");
-        html.Append("</ul></div>");
-        html.Append("</div></section>");
+        html.Append("<div class=\"sub-title\">得分概览</div><div class=\"metrics\">");
+        var score = record?.ReportedScore;
+        var threshold = RiskThreshold(record);
+        Metric(html, "本次得分", score is { } s ? Num(s) : "—", "分", true);
+        Metric(html, "风险阈值", threshold is { } t ? "≥" + Num(t) : "未核验", threshold is null ? string.Empty : "分", false);
+        Metric(html, "评估结论", record?.Interpretation?.BandLabel ?? "未判读", string.Empty, false);
+        Metric(html, "题目总数", record is { QuestionCount: > 0 } ? record.QuestionCount.ToString(CultureInfo.InvariantCulture) : "—", "题", false);
+        Metric(html, "已作答", record?.AnsweredItemCount?.ToString(CultureInfo.InvariantCulture) ?? "—", "题", false);
+        html.Append("</div>");
     }
 
-    private static void BuildItems(StringBuilder html, AssessmentToolDataDto data, AssessmentRecordDto? record)
+    private static void BuildVisualization(StringBuilder html, AssessmentRecordDto? record)
     {
-        html.Append(SectionHead("03 · 逐题作答", "逐题作答"));
-        html.Append("<div class=\"panel wide\">");
+        html.Append("<div class=\"sub-title\">数据可视化</div><div class=\"pathway-wrap\"><div class=\"pathway-main\">");
+        html.Append("<div class=\"segment\"><div class=\"segment-head\"><div class=\"segment-name\">得分阈值刻度")
+            .Append("<small>").Append(RiskThreshold(record).HasValue
+                ? "指针为本次得分，红色区为风险区间"
+                : "指针为本次得分；该量表未核验风险阈值").Append("</small></div></div>")
+            .Append("<div class=\"chart-scroll\">").Append(ScaleSvg(record)).Append("</div></div>");
+
         var items = record?.Items ?? Array.Empty<AssessmentItemDto>();
+        var answered = items.Count(x => x.Answered);
+        html.Append("<div class=\"segment\"><div class=\"segment-head\"><div class=\"segment-name\">逐题作答还原")
+            .Append("<small>患者所选选项以深粉色高亮</small></div><div class=\"stats\">")
+            .Append("<div class=\"s-valid\"><b>").Append(answered).Append("</b>已作答</div>")
+            .Append("<div class=\"s-miss\"><b>").Append(items.Count - answered).Append("</b>未作答</div>")
+            .Append("</div></div>");
+
         if (items.Count == 0)
         {
-            html.Append("<div class=\"empty\">").Append(record is { QuestionCount: > 0 }
-                ? $"该量表本次记录了总分，但未记录逐题作答（共 {record.QuestionCount} 题）。"
-                : "该记录没有逐题作答数据。").Append("</div>");
+            html.Append("<div class=\"empty-note\">源报告未记录逐题作答数据，无法还原题目与选项。</div>");
         }
         else
         {
-            html.Append("<div class=\"chart-head\"><span>每题得分</span><span>共 ").Append(items.Count)
-                .Append(" 题 · 已答 ").Append(items.Count(x => x.Answered)).Append(" 题</span></div>");
-            AppendBarChart(html, items);
-            html.Append("<div class=\"chart-legend\">");
-            if (items.Any(x => x.MaxScore is > 0))
-                html.Append("<span><i style=\"background:").Append(Palette[0]).Append("\"></i>满分</span>")
-                    .Append("<span><i style=\"background:").Append(Palette[3]).Append("\"></i>部分得分</span>")
-                    .Append("<span><i style=\"background:#c9d6dc\"></i>0 分</span>")
-                    .Append("<span><i style=\"background:#dde7eb\"></i>未作答</span>");
-            else
-                html.Append("<span><i style=\"background:").Append(Palette[0]).Append("\"></i>已作答</span>")
-                    .Append("<span><i style=\"background:#dde7eb\"></i>未作答</span>")
-                    .Append("<span style=\"color:#7d939d\">该量表未提供每题满分，按「作答 / 未作答」展示</span>");
+            html.Append("<div class=\"q-list\">");
+            foreach (var item in items) AppendQuestion(html, item);
             html.Append("</div>");
         }
-
-        if (data.Records.Count > 1) AppendRecordTable(html, data.Records);
-        html.Append("</div></section>");
+        html.Append("<div class=\"foot-note\">").Append(E(ScoreNote(record))).Append("</div></div>");
+        html.Append("</div><div class=\"legend\">")
+            .Append("<div><i class=\"lg-selected\"></i>患者选项</div>")
+            .Append("<div><i class=\"lg-unselected\"></i>未选中</div>")
+            .Append("<div><i class=\"lg-risk\"></i>风险阈值</div>")
+            .Append("</div></div>");
     }
 
-    private static void AppendBarChart(StringBuilder html, IReadOnlyList<AssessmentItemDto> items)
+    private static void AppendQuestion(StringBuilder html, AssessmentItemDto item)
     {
-        const int width = 1040, height = 250, baseline = 205, top = 24;
-        var gap = 4;
-        var slot = Math.Max(12, (width - 60) / Math.Max(1, items.Count));
-        var barWidth = Math.Max(8, slot - gap);
-        html.Append("<svg class=\"bars\" viewBox=\"0 0 ").Append(width).Append(' ').Append(height)
-            .Append("\" width=\"100%\" role=\"img\">");
-        html.Append("<line x1=\"30\" y1=\"").Append(baseline).Append("\" x2=\"").Append(width - 30)
-            .Append("\" y2=\"").Append(baseline).Append("\" stroke=\"#d5e1e6\" stroke-width=\"1\"/>");
-        var knownMax = items.Any(x => x.MaxScore is > 0);
-        for (var i = 0; i < items.Count; i++)
+        html.Append("<div class=\"q-row\"><div class=\"q-title\">")
+            .Append(item.Index).Append(".").Append(E(item.QuestionText ?? "源报告未记录题干"))
+            .Append("</div><div class=\"opts\">");
+        if (item.Options.Count == 0)
         {
-            var item = items[i];
-            var x = 30 + i * slot;
-            if (!item.Answered)
-            {
-                html.Append("<rect x=\"").Append(x).Append("\" y=\"").Append(baseline - 8).Append("\" width=\"")
-                    .Append(barWidth).Append("\" height=\"8\" rx=\"2\" fill=\"#dde7eb\"/>");
-                continue;
-            }
-
-            int barHeight;
-            string color;
-            if (!knownMax)
-            {
-                // 没有每题满分时退化成「作答/未作答」二值图，避免画出一排看不见的柱子。
-                barHeight = 120;
-                color = Palette[0];
-            }
-            else
-            {
-                var max = item.MaxScore is > 0 ? item.MaxScore.Value : 1m;
-                var ratio = Math.Clamp((double)(item.Score ?? 0m) / (double)max, 0, 1);
-                barHeight = Math.Max(6, (int)Math.Round((baseline - top) * ratio));
-                color = ratio >= 0.999 ? Palette[0] : ratio <= 0 ? "#c9d6dc" : Palette[3];
-            }
-
-            html.Append("<rect x=\"").Append(x).Append("\" y=\"").Append(baseline - barHeight).Append("\" width=\"")
-                .Append(barWidth).Append("\" height=\"").Append(barHeight).Append("\" rx=\"3\" fill=\"").Append(color).Append("\"/>");
+            var label = item.Answered ? $"选项 {(item.OptionIndex ?? 0) + 1}（源报告未记录选项文字）" : "未作答";
+            html.Append("<span class=\"opt").Append(item.Answered ? " selected" : string.Empty).Append("\">")
+                .Append(E(label)).Append("</span>");
         }
-
-        foreach (var index in new[] { 0, items.Count / 2, items.Count - 1 }.Distinct())
+        else
         {
-            var x = 30 + index * slot + barWidth / 2;
-            html.Append("<text x=\"").Append(x).Append("\" y=\"").Append(baseline + 22)
-                .Append("\" font-size=\"15\" fill=\"#7d939d\" text-anchor=\"middle\">Q").Append(index + 1).Append("</text>");
+            for (var i = 0; i < item.Options.Count; i++)
+            {
+                var selected = item.OptionIndex == i;
+                var abnormal = selected && IsUncertain(item.Options[i]);
+                html.Append("<span class=\"opt").Append(selected ? " selected" : string.Empty)
+                    .Append(abnormal ? " abnormal" : string.Empty).Append("\">");
+                if (abnormal) html.Append("<b class=\"warn-mark\">!</b>");
+                html.Append(E(OptionLabel(item, i))).Append("</span>");
+            }
         }
-        html.Append("</svg>");
+        html.Append("</div></div>");
     }
 
-    private static void AppendRecordTable(StringBuilder html, IReadOnlyList<AssessmentRecordDto> records)
+    private static string OptionLabel(AssessmentItemDto item, int index)
     {
-        html.Append("<table class=\"records\"><tr><th>记录时间</th><th>量表</th><th>源总分</th><th>分级</th><th>状态</th></tr>");
-        foreach (var record in records)
-        {
-            html.Append("<tr><td>").Append(E(Time(record))).Append("</td><td>").Append(E(record.ScaleName ?? "待识别量表"))
-                .Append("</td><td>").Append(E(record.ReportedScore is { } score ? Num(score) : "—"))
-                .Append("</td><td>").Append(E(record.Interpretation?.BandLabel ?? "—"))
-                .Append("</td><td>").Append(E(StateLabel(record))).Append("</td></tr>");
-        }
-        html.Append("</table>");
+        var option = item.Options[index];
+        return index < item.OptionScores.Count ? option + "（" + Num(item.OptionScores[index]) + "分）" : option;
     }
 
-    private static void BuildDisclaimer(StringBuilder html, AssessmentToolDataDto data)
+    private static void BuildInsight(StringBuilder html, AssessmentToolDataDto data, AssessmentRecordDto? record)
     {
-        html.Append("<section class=\"disclaimer\"><strong>报告使用说明</strong><p>")
-            .Append("本报告根据线上量表记录自动生成，仅用于了解本次作答情况，不替代医生或治疗师的诊断与评估。")
-            .Append("数值变化不等同于康复效果；题目与选项原文不对外展示。</p><ul>");
-        foreach (var note in data.Interpretation.Limitations.Concat(data.Interpretation.NextChecks))
-            html.Append("<li>").Append(E(note)).Append("</li>");
-        html.Append("</ul></section>");
+        html.Append("<div class=\"insight\"><div class=\"insight-head\"><i></i>文案解析 · 结论 / 解读 / 提示 / 建议</div><div class=\"insight-body\">");
+        Insight(html, "tag-conclusion", "结论性评价", Conclusion(record));
+        Insight(html, "tag-metric", "指标解读", MetricReading(record));
+        Insight(html, "tag-alert", "异常提示", Alert(record));
+        Insight(html, "tag-advice", "训练建议", Advice(data, record));
+        html.Append("</div></div>");
     }
 
-    private static void BuildFooter(StringBuilder html, AssessmentRecordDto? record) =>
-        html.Append("<footer><span>ONLINE ASSESSMENT 量表测评报告</span><span>")
-            .Append(E(record?.RecordedAt?.ToString("yyyy-MM-dd") ?? string.Empty)).Append("</span></footer>");
+    private static void Field(StringBuilder html, string label, string? value) =>
+        html.Append("<div>").Append(E(label)).Append("<b>").Append(E(string.IsNullOrWhiteSpace(value) ? "未记录" : value)).Append("</b></div>");
 
-    private static string SectionHead(string index, string title) =>
-        $"<section class=\"section\"><div class=\"section-index\">{E(index)}</div><h2>{E(title)}</h2>";
+    private static void Metric(StringBuilder html, string label, string value, string unit, bool highlight) =>
+        html.Append("<div class=\"metric").Append(highlight ? " highlight" : string.Empty).Append("\"><div class=\"label\">")
+            .Append(E(label)).Append("</div><div class=\"value\">").Append(E(value))
+            .Append(string.IsNullOrEmpty(unit) ? string.Empty : "<small>" + E(unit) + "</small>")
+            .Append("</div></div>");
 
-    private static void Fact(StringBuilder html, string label, string value) =>
-        html.Append("<div><span>").Append(E(label)).Append("</span><strong>").Append(E(value)).Append("</strong></div>");
-
-    private static string Time(AssessmentRecordDto? record) =>
-        record?.RecordedAt is { } at
-            ? at.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture)
-            : "未记录";
-
-    private static string ScoringBadge(AssessmentRecordDto record) => record.ScoringStatus switch
+    private static void Insight(StringBuilder html, string cls, string label, string text)
     {
-        "verified_option_sum" => "计分规则已核验",
-        "unverified_education_adjusted" => "计分规则待核验",
-        _ => "计分规则未核验"
+        html.Append("<div class=\"insight-row\"><span class=\"tag ").Append(cls).Append("\">")
+            .Append(E(label)).Append("</span><p>").Append(E(text)).Append("</p></div>");
+    }
+
+    private static string DomainLabel(AssessmentRecordDto? record) => record?.ScaleType switch
+    {
+        1 or 8 or 9 or 10 or 11 or 12 => "认知功能 / 量表测评",
+        6 or 7 => "记忆功能 / 量表测评",
+        2 or 3 => "日常生活能力 / 量表测评",
+        4 or 5 => "情绪状态 / 量表测评",
+        _ => "量表测评"
     };
 
-    private static string ScoringLabel(AssessmentRecordDto? record) => record is null
-        ? "未知"
-        : record.ReportedScore is null ? "缺少结果" : ScoringBadge(record);
-
-    private static string StateLabel(AssessmentRecordDto? record) => record?.ResultState switch
+    private static decimal? RiskThreshold(AssessmentRecordDto? record)
     {
-        "reported_total_unverified" => "有源总分",
-        "no_result" => "缺少结果",
-        "conflicting" => "报告冲突",
-        "identity_conflict" => "身份待核对",
-        "invalid_score" => "分数无效",
-        "unsupported_schema" => "结构不支持",
-        _ => "未知状态"
-    };
+        if (record?.ScaleType == 1) return 2m;
+        if (record?.ScaleType is not int type) return null;
+        var bands = AssessmentInterpretationRules.Describe(type)?.Bands;
+        var risk = bands?.FirstOrDefault(b => b.Label.Contains("重度") || b.Label.Contains("中度") ||
+                                              b.Label.Contains("风险") || b.Label.Contains("关注"));
+        return risk?.Min;
+    }
 
-    private static string EvidenceLabel(string status) => status switch
+    private static string Conclusion(AssessmentRecordDto? record)
     {
-        "source_reported" => "依据：源报告文案",
-        "standard_reference" => "依据：量表通用分级",
-        "blocked_requires_education" => "依据不足，未判读",
-        _ => "依据未核验"
-    };
+        if (record?.Interpretation is { Summary: { Length: > 0 } summary }) return summary;
+        if (record?.ReportedScore is null) return "缺少可核验总分，未给出结论。";
+        return "本次得分为 " + Num(record.ReportedScore.Value) + " 分；缺少可核验判读规则，未给出结论。";
+    }
+
+    private static string MetricReading(AssessmentRecordDto? record)
+    {
+        if (record is null) return "没有可解析的量表记录。";
+        var parts = new List<string>();
+        parts.Add(record.QuestionCount > 0
+            ? $"共 {record.QuestionCount} 题，已作答 {record.AnsweredItemCount?.ToString(CultureInfo.InvariantCulture) ?? "未记录"} 题"
+            : "源报告未记录题目数量");
+        if (record.ReportedScore is { } score)
+            parts.Add(record.ScaleMaxScore is { } max ? $"本次得分 {Num(score)} 分，满分 {Num(max)} 分" : $"本次得分 {Num(score)} 分");
+        if (record.RecomputedScore is { } recomputed)
+            parts.Add(recomputed == record.ReportedScore ? "选项分值复算一致" : "选项分值复算不一致，请核对原始记录");
+        return string.Join("；", parts) + "。";
+    }
+
+    private static string Alert(AssessmentRecordDto? record)
+    {
+        if (record is null) return "没有可解析的量表记录，未标记异常。";
+        var notes = new List<string>();
+        var threshold = RiskThreshold(record);
+        if (threshold is { } limit && record.ReportedScore is { } score)
+            notes.Add(score >= limit
+                ? $"本次得分达到关注线（≥{Num(limit)} 分），建议复核。"
+                : $"本次得分低于关注线（≥{Num(limit)} 分）。");
+        else notes.Add("该量表判读规则未核验，未标记异常。");
+        if (record.Items.Any(i => i.Answered && IsUncertain(i.Options.ElementAtOrDefault(i.OptionIndex ?? -1) ?? string.Empty)))
+            notes.Add("出现「不知道 / 不清楚」选项，建议结合家属或治疗师观察确认。");
+        return string.Join("；", notes) + "。";
+    }
+
+    private static string Advice(AssessmentToolDataDto data, AssessmentRecordDto? record)
+    {
+        if (record?.ScaleType == 1)
+            return "建议每 6 个月复测 AD8；若后续得分上升至 ≥2 分，建议转诊进行专业认知评估。";
+        var check = data.Interpretation.NextChecks.FirstOrDefault(x => !string.IsNullOrWhiteSpace(x));
+        return string.IsNullOrWhiteSpace(check)
+            ? "建议结合原始量表说明与治疗师意见复核，必要时复测。"
+            : check!;
+    }
+
+    private static bool IsUncertain(string option) =>
+        option.Contains("不知道") || option.Contains("不清楚") || option.Contains("不确定") || option.Contains("无法判断");
+
+    private static string ScoreNote(AssessmentRecordDto? record)
+    {
+        if (record?.ScaleType == 1)
+            return "得分说明：得分≥2 有可能为早期失智表现，建议进行专业诊断和评估。";
+        if (record?.Interpretation is { Summary: { Length: > 0 } summary }) return summary;
+        return "本报告按源记录总分呈现，判读需以原始量表说明为准。";
+    }
+
+    private static string ScaleSvg(AssessmentRecordDto? record)
+    {
+        const int x0 = 36, xEnd = 580;
+        var standard = record?.ScaleType is int type ? AssessmentInterpretationRules.Describe(type) : null;
+        decimal? max = standard?.MaxScore ?? record?.ScaleMaxScore;
+        if (max is not { } maximum || maximum <= 0)
+            return "<div class=\"empty-note\">该量表尚未确认满分，暂不绘制阈值刻度。</div>";
+
+        var threshold = RiskThreshold(record);
+        var px = (decimal value) => x0 + (double)(value / maximum) * (xEnd - x0);
+        var svg = new StringBuilder();
+        svg.Append("<svg viewBox=\"0 0 620 95\" width=\"100%\" height=\"95\" role=\"img\">");
+        svg.Append("<rect x=\"").Append(x0).Append("\" y=\"38\" width=\"").Append(xEnd - x0)
+            .Append("\" height=\"14\" rx=\"3\" fill=\"#F7AEC2\"/>");
+        if (threshold is { } limit && limit < maximum)
+        {
+            var start = Math.Clamp(px(limit), x0, xEnd);
+            svg.Append("<rect x=\"").Append(start.ToString("0.##", CultureInfo.InvariantCulture))
+                .Append("\" y=\"38\" width=\"").Append((xEnd - start).ToString("0.##", CultureInfo.InvariantCulture))
+                .Append("\" height=\"14\" rx=\"3\" fill=\"#D64545\"/>");
+        }
+        var step = maximum <= 20m ? 1m : maximum <= 100m ? 5m : 10m;
+        for (var value = 0m; value <= maximum; value += step)
+        {
+            var x = px(value).ToString("0.##", CultureInfo.InvariantCulture);
+            svg.Append("<line x1=\"").Append(x).Append("\" y1=\"52\" x2=\"").Append(x)
+                .Append("\" y2=\"58\" stroke=\"#B5A0A8\"/>")
+                .Append("<text x=\"").Append(x).Append("\" y=\"72\" text-anchor=\"middle\" font-size=\"10\" fill=\"#8A6572\">")
+                .Append(Num(value)).Append("</text>");
+        }
+        if (threshold is { } cut)
+        {
+            var x = px(cut).ToString("0.##", CultureInfo.InvariantCulture);
+            svg.Append("<line x1=\"").Append(x).Append("\" y1=\"28\" x2=\"").Append(x)
+                .Append("\" y2=\"56\" stroke=\"#D64545\" stroke-width=\"1.5\" stroke-dasharray=\"3 2\"/>")
+                .Append("<text x=\"").Append(x).Append("\" y=\"22\" text-anchor=\"middle\" font-size=\"10\" fill=\"#D64545\">阈值 ")
+                .Append(Num(cut)).Append("</text>");
+        }
+        if (record?.ReportedScore is { } score)
+        {
+            var x = px(Math.Clamp(score, 0m, maximum)).ToString("0.##", CultureInfo.InvariantCulture);
+            svg.Append("<path d=\"M").Append(x).Append(",34 l-6,-10 l12,0 z\" fill=\"#B8325C\"/>")
+                .Append("<text x=\"").Append(x).Append("\" y=\"90\" text-anchor=\"middle\" font-size=\"10\" font-weight=\"600\" fill=\"#B8325C\">本次 ")
+                .Append(Num(score)).Append(" 分</text>");
+        }
+        svg.Append("</svg>");
+        return svg.ToString();
+    }
 
     private static string Num(decimal value) => value == decimal.Truncate(value)
         ? decimal.Truncate(value).ToString("0", CultureInfo.InvariantCulture)
@@ -308,70 +301,66 @@ public static class AssessmentReportHtmlBuilder
     private static string E(string? value) => WebUtility.HtmlEncode(value ?? string.Empty);
 
     private const string Styles = @"
-        *{box-sizing:border-box}
-        body{margin:0;padding:32px;background:#eef3f5;color:#17313f;
-             font:16px/1.65 ""Microsoft YaHei"",""PingFang SC"",""Noto Sans CJK SC"",sans-serif}
-        .report{max-width:1120px;margin:0 auto;background:#fff;border-radius:22px;overflow:hidden;
-                box-shadow:0 18px 48px rgba(16,49,63,.12)}
-        .hero{padding:38px 44px 30px;color:#fff;
-              background:linear-gradient(135deg,#0c3a4d 0%,#11616c 52%,#2aa198 100%)}
-        .eyebrow{font-size:12px;letter-spacing:.28em;opacity:.78}
-        .hero h1{margin:14px 0 6px;font-size:38px;letter-spacing:.04em}
-        .hero-sub{font-size:15px;opacity:.85}
-        .hero-meta{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-top:26px}
-        .hero-meta div{background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.18);
-                       border-radius:12px;padding:12px 14px}
-        .hero-meta span{display:block;font-size:12px;opacity:.8}
-        .hero-meta strong{display:block;margin-top:4px;font-size:16px;font-weight:600}
-        main{padding:34px 44px 8px}
-        .section{margin-bottom:30px}
-        .section-index{font-size:12px;letter-spacing:.2em;color:#7d939d}
-        .section h2{margin:4px 0 16px;font-size:24px}
-        .overview{display:grid;grid-template-columns:1.25fr 1fr;gap:18px}
-        .panel{border:1px solid #dde7eb;border-radius:16px;padding:20px 22px;background:#fff}
-        .panel.wide{width:100%}
-        .panel-title{font-size:14px;color:#5d7885;margin-bottom:12px}
-        .score-row{display:flex;align-items:baseline;gap:10px}
-        .score-row strong{font-size:52px;line-height:1.1;color:#0f5f68}
-        .score-row span{font-size:15px;color:#5d7885}
-        .badges{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}
-        .badge{font-size:12px;padding:4px 10px;border-radius:999px;background:#eef3f5;color:#41606d}
-        .badge.ok{background:#e2f3f0;color:#12796f}
-        .badge.warn{background:#fdf1dc;color:#a8701b}
-        .badge.danger{background:#fbe5e7;color:#b03a45}
-        .completion-row{display:flex;justify-content:space-between;margin:18px 0 8px;font-size:13px;color:#5d7885}
-        .bar{height:10px;border-radius:999px;background:#e8eff2;overflow:hidden}
-        .bar i{display:block;height:100%;background:linear-gradient(90deg,#249b91,#3fb6a4)}
-        .reading{margin-top:16px;padding:14px 16px;border-left:4px solid #249b91;background:#f4faf9;border-radius:0 10px 10px 0}
-        .reading strong{display:block;margin-bottom:4px;color:#11616c}
-        .reading p{margin:0;font-size:14px;color:#33505e}
-        .empty{padding:34px 18px;text-align:center;color:#7d939d;font-size:14px;border:1px dashed #d5e1e6;border-radius:12px}
-        .donut-wrap{display:flex;align-items:center;gap:24px}
-        .donut{width:168px;height:168px;border-radius:50%;display:grid;place-items:center;flex:none}
-        .donut>div{width:118px;height:118px;border-radius:50%;background:#fff;display:grid;place-items:center;text-align:center}
-        .donut strong{display:block;font-size:26px;color:#0f5f68}
-        .donut span{font-size:11px;color:#7d939d}
-        .legend{display:flex;flex-direction:column;gap:10px;font-size:13px;color:#41606d}
-        .legend i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:8px}
-        .standard-head{display:flex;align-items:center;gap:12px;margin-bottom:14px;font-size:14px;color:#5d7885}
-        table{width:100%;border-collapse:collapse;font-size:14px}
-        .bands th,.records th{text-align:left;padding:10px 12px;background:#f2f7f8;color:#5d7885;font-weight:600}
-        .bands td,.records td{padding:10px 12px;border-bottom:1px solid #e8eff2;vertical-align:top}
-        .bands tr.active td{background:#eefaf7;font-weight:600;color:#0f5f68}
-        .basis{margin-top:16px}
-        .basis-title{font-size:13px;color:#7d939d;margin-bottom:6px}
-        .basis ul{margin:0;padding-left:18px;font-size:13px;color:#41606d}
-        .basis li{margin:3px 0}
-        .chart-head{display:flex;justify-content:space-between;font-size:13px;color:#5d7885;margin-bottom:8px}
-        .bars{display:block;width:100%;height:auto}
-        .chart-legend{display:flex;gap:18px;margin-top:10px;font-size:12px;color:#5d7885;flex-wrap:wrap}
-        .chart-legend i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px}
-        .records{margin-top:20px}
-        .disclaimer{margin:26px 0 8px;padding:20px 22px;background:#f4f8f9;border-radius:14px;font-size:13px;color:#41606d}
-        .disclaimer strong{display:block;margin-bottom:6px;color:#17313f}
-        .disclaimer p{margin:0 0 8px}
-        .disclaimer ul{margin:0;padding-left:18px}
-        footer{display:flex;justify-content:space-between;padding:18px 44px;border-top:1px solid #e8eff2;
-               font-size:12px;color:#7d939d}
+        :root{--primary:#F27D99;--primary-dark:#B8325C;--primary-light:#F7AEC2;--invalid:#D64545;
+              --border:#F0D3DD;--bg-soft:#FDF0F4;--bg-lighter:#FBE1EA;--text:#2D3748;--text-2:#8A6572;--text-3:#B5A0A8}
+        *{box-sizing:border-box;margin:0;padding:0}
+        body{font-family:""PingFang SC"",""Microsoft YaHei"",""Helvetica Neue"",Arial,sans-serif;
+             background:#FBF2F5;color:var(--text);font-size:13px;line-height:1.6;-webkit-font-smoothing:antialiased;padding:24px 16px}
+        .report{max-width:1000px;margin:0 auto;background:#fff;border:1px solid var(--border);border-radius:12px;overflow:hidden;box-shadow:0 8px 32px rgba(242,125,153,.10)}
+        .report-header{background:linear-gradient(135deg,#F27D99 0%,#F7AEC2 100%);color:#fff;padding:30px 36px}
+        .report-header h1{font-size:24px;font-weight:600;letter-spacing:.5px;margin-bottom:6px}
+        .report-header p{font-size:13px;opacity:.9}
+        .patient-bar{display:flex;flex-wrap:wrap;gap:16px 32px;padding:16px 36px;background:var(--bg-soft);border-bottom:1px solid var(--border);font-size:12px;color:var(--text-2)}
+        .patient-bar b{color:var(--text);font-weight:600;margin-left:8px}
+        .train{padding:28px 36px;border-bottom:1px solid var(--border)}
+        .train-title{display:flex;align-items:center;gap:10px;margin-bottom:20px}
+        .train-title i{width:4px;height:20px;background:var(--primary);border-radius:2px;display:block}
+        .train-title h2{font-size:17px;color:var(--primary-dark);font-weight:600}
+        .train-title span{font-size:11px;color:var(--text-3);margin-left:auto}
+        .sub-title{font-size:13px;color:var(--primary-dark);font-weight:600;margin:18px 0 12px;padding-left:10px;border-left:3px solid var(--primary)}
+        .metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:12px}
+        .metric{background:var(--bg-soft);border:1px solid var(--border);border-radius:8px;padding:12px 14px}
+        .metric .label{font-size:11px;color:var(--text-2);margin-bottom:4px}
+        .metric .value{font-size:22px;font-weight:700;color:var(--primary-dark);font-variant-numeric:tabular-nums;line-height:1.2}
+        .metric .value small{font-size:12px;font-weight:500;color:var(--text-2);margin-left:2px}
+        .metric.highlight{background:linear-gradient(135deg,#FDF0F4,#FBE1EA);border-color:var(--primary-light)}
+        .pathway-wrap{display:flex;gap:20px;align-items:flex-start;flex-wrap:wrap}
+        .pathway-main{flex:1 1 520px;min-width:0}
+        .segment{border:1px solid var(--border);border-radius:8px;padding:14px 16px;margin-bottom:12px;background:#fff}
+        .segment:last-child{margin-bottom:0}
+        .segment-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin-bottom:10px}
+        .segment-name{font-size:12px;font-weight:600;color:var(--text)}
+        .segment-name small{display:block;color:var(--text-2);font-weight:400;font-size:11px;margin-top:2px}
+        .stats{display:flex;gap:14px;font-size:11px;color:var(--text-2);flex-shrink:0}
+        .stats div{text-align:center}
+        .stats b{display:block;font-size:18px;font-weight:700;line-height:1.2;font-variant-numeric:tabular-nums}
+        .stats .s-valid b{color:var(--primary-dark)} .stats .s-miss b{color:var(--text-3)}
+        .chart-scroll{overflow-x:auto}
+        .chart-scroll svg{display:block;min-width:280px}
+        .legend{display:flex;flex-direction:column;gap:6px;font-size:11px;color:var(--text-2);flex:0 0 96px;padding-top:6px}
+        .legend div{display:flex;align-items:center;gap:7px}
+        .legend i{width:12px;height:12px;border-radius:3px;display:block;flex-shrink:0}
+        .legend .lg-selected{background:var(--primary-dark)} .legend .lg-unselected{background:#fff;border:1px solid var(--primary-light)} .legend .lg-risk{background:var(--invalid)}
+        .q-list{border-top:1px solid var(--border)}
+        .q-row{display:flex;align-items:flex-start;gap:16px;padding:11px 2px;border-bottom:1px solid var(--border)}
+        .q-row:last-child{border-bottom:none}
+        .q-title{flex:0 0 38%;font-size:12px;color:var(--text);line-height:1.7}
+        .opts{flex:1;display:flex;flex-wrap:wrap;gap:4px 14px;justify-content:flex-end}
+        .opt{font-size:12px;color:var(--text-2);white-space:nowrap}
+        .opt.selected{color:var(--primary-dark);font-weight:600;background:var(--bg-lighter);border-radius:6px;padding:0 5px}
+        .opt.abnormal{color:var(--invalid)}
+        .warn-mark{display:inline-block;margin-right:4px;font-size:11px;color:var(--invalid)}
+        .foot-note,.empty-note{font-size:11px;color:var(--text-3);margin-top:10px}
+        .empty-note{padding:18px;text-align:center;border:1px dashed var(--border);border-radius:8px}
+        .insight{margin-top:18px;border:1px solid var(--border);border-radius:8px;overflow:hidden;background:var(--bg-soft)}
+        .insight-head{display:flex;align-items:center;gap:8px;padding:10px 16px;background:var(--bg-lighter);border-bottom:1px solid var(--border);font-size:13px;font-weight:600;color:var(--primary-dark)}
+        .insight-head i{width:14px;height:14px;border-radius:4px;background:var(--primary);display:inline-block;position:relative;flex-shrink:0}
+        .insight-body{padding:6px 16px}
+        .insight-row{display:flex;gap:12px;padding:9px 0;border-bottom:1px solid var(--border);font-size:12px;line-height:1.7}
+        .insight-row:last-child{border-bottom:none}
+        .tag{flex:0 0 76px;align-self:flex-start;text-align:center;font-size:10px;color:#fff;border-radius:10px;padding:2px 0;white-space:nowrap}
+        .tag-conclusion{background:#B8325C} .tag-metric{background:#6C5FA8} .tag-alert{background:#D64545} .tag-advice{background:#A86510}
+        .insight-row p{flex:1;color:var(--text)}
+        @media(max-width:640px){body{padding:0}.report{border-radius:0;border:none}.report-header,.patient-bar,.train{padding-left:20px;padding-right:20px}.legend{flex-direction:row;flex-wrap:wrap;flex-basis:100%}.q-row{flex-direction:column;gap:6px}.q-title{flex:none}.opts{justify-content:flex-start}}
         ";
 }
