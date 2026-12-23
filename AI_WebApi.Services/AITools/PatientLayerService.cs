@@ -143,7 +143,7 @@ public sealed class PatientLayerService : IPatientLayerService
     private static string? Clip(string? value) => value?.Length > 6000 ? value[..6000] + "（内容已截断）" : value;
 
     public async Task<ToolResponseDto<PatientProfileDto>> ProfileAsync(
-        TrustedPatientContext context, string requestId, CancellationToken ct)
+        TrustedPatientContext context, string requestId, CancellationToken ct, bool includeSalutation = false)
     {
         var patient = await PatientAsync(context, ct);
         if (patient == null) return Envelope<PatientProfileDto>("get_patient_profile", requestId, null,
@@ -152,6 +152,12 @@ public sealed class PatientLayerService : IPatientLayerService
         var limitations = new List<string>();
         if (facts.Count == 0) limitations.Add("个人档案未填写可读取的基本信息；不代表没有病史。");
         if (patient.Status == -1) limitations.Add("这是历史账号的记录。");
+        // PatientV2ScopeFilter authenticates the service and resolves the account first.
+        // Never use a request field, login name or free-form UserDetails as a name source.
+        if (includeSalutation && context.Access is { ActorRole: "patient" } access &&
+            context.PatientId == patient.Id && access.AllowsOwner(patient.Id) &&
+            !string.IsNullOrWhiteSpace(patient.Name))
+            facts = new Dictionary<string, object?>(facts) { ["name"] = patient.Name.Trim() };
         return Envelope("get_patient_profile", requestId, new PatientProfileDto
         {
             PatientRef = context.PatientRef, Profile = facts, Limitations = limitations,

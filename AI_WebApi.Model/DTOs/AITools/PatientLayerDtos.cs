@@ -9,13 +9,20 @@ public static class PatientLayerContract
 }
 
 [JsonObject(NamingStrategyType = typeof(SnakeCaseNamingStrategy))]
-public sealed class PatientLayerRequestDto
+public class PatientLayerRequestDto
 {
     // Identity and scope are bound to the authenticated business session.
     public DifySystemContextDto? SystemContext { get; init; }
     public string? DataScope { get; init; }
     public int PageNumber { get; init; } = 1;
     public int PageSize { get; init; } = 5;
+}
+
+[JsonObject(NamingStrategyType = typeof(SnakeCaseNamingStrategy))]
+public sealed class PatientProfileRequestDto : PatientLayerRequestDto
+{
+    // Opt-in for the authenticated agent's own-patient profile prefetch only.
+    public bool IncludeSalutation { get; init; }
 }
 
 [JsonObject(NamingStrategyType = typeof(SnakeCaseNamingStrategy))]
