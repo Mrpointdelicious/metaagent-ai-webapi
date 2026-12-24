@@ -6,7 +6,7 @@ using Microsoft.Playwright;
 namespace AI_WebApi.Services.AITools.IReGo;
 
 public sealed class PlaywrightIReGoReportImageRenderer :
-    IIReGoReportImageRenderer,
+    IPatientReportTextRenderer,
     IAsyncDisposable
 {
     private readonly IReGoReportImageOptions _options;
@@ -24,7 +24,15 @@ public sealed class PlaywrightIReGoReportImageRenderer :
 
     public async Task<byte[]> RenderPngAsync(
         string html,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) =>
+        (await RenderAsync(html, null, true, cancellationToken)).Png!;
+
+    public Task<(byte[]? Png, string? Text)> RenderPatientReportAsync(
+        string html, PatientReportLayout layout, bool renderImage, CancellationToken cancellationToken) =>
+        RenderAsync(html, layout, renderImage, cancellationToken);
+
+    private async Task<(byte[]? Png, string? Text)> RenderAsync(
+        string html, PatientReportLayout? layout, bool renderImage, CancellationToken cancellationToken)
     {
         await _renderSlots.WaitAsync(cancellationToken);
         try
@@ -50,18 +58,64 @@ public sealed class PlaywrightIReGoReportImageRenderer :
                     WaitUntil = WaitUntilState.NetworkIdle,
                     Timeout = timeout
                 });
-            return await page.ScreenshotAsync(new PageScreenshotOptions
+            var png = renderImage ? await page.ScreenshotAsync(new PageScreenshotOptions
             {
                 FullPage = true,
                 Type = ScreenshotType.Png,
                 Animations = ScreenshotAnimations.Disabled,
                 Timeout = timeout
-            });
+            }) : null;
+            if (layout == null) return (png, null);
+
+            try
+            {
+                return (png, await VisibleSummaryAsync(page, layout.Value));
+            }
+            catch (Exception) when (!cancellationToken.IsCancellationRequested)
+            {
+                return (png, null);
+            }
         }
         finally
         {
             _renderSlots.Release();
         }
+    }
+
+    // Read the rendered, patient-facing summary only. Never export the full document,
+    // private patient bar, detailed item answers, tenant tables, SVG data or snapshot footer.
+    private static async Task<string?> VisibleSummaryAsync(IPage page, PatientReportLayout layout)
+    {
+        var selector = layout switch
+        {
+            PatientReportLayout.IReGoSingle =>
+                ".hero-meta, .counts, .completion-row, .smart-evaluation, .disclaimer",
+            PatientReportLayout.IReGoTrend =>
+                ".hero .facts, .overview-summary, .overview-eval-item, .evaluation-boundary, .notice",
+            PatientReportLayout.IReTourSingle =>
+                ".train-title, .metrics .metric, .insight-row",
+            PatientReportLayout.IReTourTrend =>
+                ".hero .facts, .overview-summary, .evaluation-boundary, main > section > p, " +
+                "main > section > ul > li, .notice",
+            PatientReportLayout.IReCog =>
+                "main > p:first-of-type, main > table > tbody > tr, main > .note li",
+            PatientReportLayout.Assessment =>
+                ".train-title, .metrics .metric, .insight-row",
+            _ => throw new ArgumentOutOfRangeException(nameof(layout))
+        };
+        var blocks = await page.Locator($":is({selector}):visible").AllInnerTextsAsync();
+        var lines = new List<string>();
+        foreach (var block in blocks)
+        {
+            var line = string.Join(" ", block.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+            if (line.Length == 0 || line.Contains("://") ||
+                line.Contains("www.", StringComparison.OrdinalIgnoreCase) ||
+                line.Contains("access_grant=", StringComparison.OrdinalIgnoreCase) ||
+                line.Contains("irego_scope_v2_", StringComparison.OrdinalIgnoreCase))
+                continue;
+            lines.Add(line);
+        }
+        return lines.Count == 0 ? null : string.Join("\n", lines);
     }
 
     private async Task<IBrowser> BrowserAsync()

@@ -5,11 +5,46 @@ using AI_WebApi.Model.DTOs.AITools;
 using AI_WebApi.Services.AITools.IReGo;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
 
 namespace AI_WebApi.Tests;
 
 public sealed class IReGoSingleSessionReportServiceTests
 {
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Report_text_is_requested_per_call_without_replacing_cached_png(bool textOnFirstCall)
+    {
+        var options = OptionsValue();
+        var renderer = new FakeRenderer();
+        var service = new IReGoSingleSessionReportService(
+            new FakeAnalysisService("completed"), new FakeHtmlBuilder(), renderer,
+            new EphemeralIReGoReportArtifactStore(Options.Create(options)),
+            Options.Create(options), NullLogger<IReGoSingleSessionReportService>.Instance);
+        var input = JObject.FromObject(Request());
+        input["include_report_text"] = true;
+        var withText = input.ToObject<GenerateIReGoSingleSessionReportRequestDto>()!;
+
+        foreach (var enabled in new[] { textOnFirstCall, !textOnFirstCall, true })
+        {
+            var result = await service.GenerateAsync(
+                Context(), enabled ? withText : Request(), "https://reports.example.test", "test");
+            Assert.Equal(ToolStatuses.Available, result.Status);
+            var json = JObject.FromObject(result.Data!);
+            Assert.Equal(enabled, json.ContainsKey("report_text"));
+            if (enabled) Assert.Equal("训练总览", json.Value<string>("report_text"));
+            Assert.Equal(1, renderer.CallCount);
+        }
+
+        renderer.FailText = true;
+        var cached = await service.GenerateAsync(Context(), withText, "https://reports.example.test", "test");
+        Assert.Equal(ToolStatuses.Available, cached.Status);
+        Assert.DoesNotContain("report_text", JsonConvert.SerializeObject(cached.Data));
+        Assert.Equal(FakeRenderer.Png, service.ResolveArtifact(cached.Data!.ArtifactRef).Bytes);
+    }
+
     [Fact]
     public async Task Completed_session_is_rendered_once_and_returned_by_stable_artifact_url()
     {
@@ -413,10 +448,19 @@ public sealed class IReGoSingleSessionReportServiceTests
             "<html><body>report</body></html>";
     }
 
-    private sealed class FakeRenderer : IIReGoReportImageRenderer
+    private sealed class FakeRenderer : IPatientReportTextRenderer
     {
         public static readonly byte[] Png = { 137, 80, 78, 71 };
         public int CallCount { get; private set; }
+        public bool FailText { get; set; }
+
+        public async Task<(byte[]? Png, string? Text)> RenderPatientReportAsync(
+            string html, PatientReportLayout layout, bool renderImage, CancellationToken cancellationToken)
+        {
+            if (FailText) throw new InvalidOperationException();
+            Assert.Equal(PatientReportLayout.IReGoSingle, layout);
+            return (renderImage ? await RenderPngAsync(html, cancellationToken) : null, "训练总览");
+        }
 
         public Task<byte[]> RenderPngAsync(
             string html,

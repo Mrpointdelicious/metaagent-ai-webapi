@@ -209,6 +209,20 @@ public interface IIReGoReportImageRenderer
         CancellationToken cancellationToken = default);
 }
 
+public enum PatientReportLayout
+{
+    IReGoSingle, IReGoTrend, IReTourSingle, IReTourTrend, IReCog, Assessment
+}
+
+public interface IPatientReportTextRenderer : IIReGoReportImageRenderer
+{
+    Task<(byte[]? Png, string? Text)> RenderPatientReportAsync(
+        string html,
+        PatientReportLayout layout,
+        bool renderImage,
+        CancellationToken cancellationToken);
+}
+
 public interface IIReGoReportArtifactStore
 {
     bool IsConfigured { get; }

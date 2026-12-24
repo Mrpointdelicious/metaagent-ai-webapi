@@ -17,6 +17,7 @@ public sealed class IReCogRequestDto
     public DateTimeOffset? StartDate { get; init; }
     public DateTimeOffset? EndDate { get; init; }
     public string? ExpectedSourceSnapshot { get; init; }
+    public bool IncludeReportText { get; init; }
 }
 
 [JsonObject(NamingStrategyType = typeof(SnakeCaseNamingStrategy))]

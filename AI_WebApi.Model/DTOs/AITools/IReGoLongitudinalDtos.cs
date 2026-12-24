@@ -259,6 +259,7 @@ public sealed class IReGoCapabilityEvaluationDto
 public sealed class GenerateIReGoLongitudinalReportRequestDto
 {
     public string? ExpectedSourceSnapshot { get; init; }
+    public bool IncludeReportText { get; init; }
     public DifySystemContextDto? SystemContext { get; init; }
     public string? DataScope { get; init; }
     public string SelectionMode { get; init; } = "latest_count";
@@ -280,6 +281,8 @@ public sealed class GenerateIReGoLongitudinalReportRequestDto
 [JsonObject(NamingStrategyType = typeof(SnakeCaseNamingStrategy))]
 public sealed class IReGoLongitudinalReportArtifactDto
 {
+    [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
+    public string? ReportText { get; init; }
     public string SourceSnapshot { get; init; } = string.Empty;
     [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
     public IReadOnlyList<PatientTenantSegmentDto>? TenantSegments { get; init; }

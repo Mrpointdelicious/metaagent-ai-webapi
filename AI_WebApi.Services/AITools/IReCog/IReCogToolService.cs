@@ -143,16 +143,20 @@ public sealed class IReCogToolService : IIReCogToolService
             return Response<IReTourSingleSessionReportArtifactDto>(tool, requestId, ToolStatuses.Unavailable, null, new[] { "IRECOG_SOURCE_CHANGED" });
         if (!_artifacts.IsConfigured) return Response<IReTourSingleSessionReportArtifactDto>(tool, requestId, ToolStatuses.Unavailable, null, new[] { "IRECOG_REPORT_STORE_NOT_CONFIGURED" });
         var reference = _artifacts.CreateArtifactRef(context.PatientRef, "irecog:" + string.Join("|", data.Sessions.Select(s => s.SessionRef)), data.SourceSnapshot, _options.ReportTemplateVersion);
-        if (!_artifacts.TryGet(reference, out _))
+        string? reportText;
+        try
         {
-            try { _artifacts.Store(reference, await _renderer.RenderPngAsync(BuildHtml(data), cancellationToken)); }
-            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
-            catch (Exception) { return Response<IReTourSingleSessionReportArtifactDto>(tool, requestId, ToolStatuses.Unavailable, null, new[] { "IRECOG_RENDERING_UNAVAILABLE" }); }
+            reportText = await PatientReportRendering.EnsureAsync(
+                _renderer, _artifacts, reference, () => BuildHtml(data),
+                PatientReportLayout.IReCog, request.IncludeReportText, cancellationToken);
         }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
+        catch (Exception) { return Response<IReTourSingleSessionReportArtifactDto>(tool, requestId, ToolStatuses.Unavailable, null, new[] { "IRECOG_RENDERING_UNAVAILABLE" }); }
         var origin = string.IsNullOrWhiteSpace(_images.PublicBaseUrl) ? baseUrl : _images.PublicBaseUrl;
         var url = origin.TrimEnd('/') + "/api/ai/patients/report-artifacts/" + Uri.EscapeDataString(reference) + "/content";
         return Response(tool, requestId, ToolStatuses.Partial, new IReTourSingleSessionReportArtifactDto
         {
+            ReportText = reportText,
             TenantSegments = AI_WebApi.Services.AITools.PatientContext.RecordTenantPresentation.Segments(data, context.Access),
             ArtifactRef = reference, ImageUrl = url, DisplayMarkdown = $"![IReCog测评记录汇总]({url})",
             SourceSnapshot = data.SourceSnapshot, TemplateVersion = _options.ReportTemplateVersion, StorageMode = _artifacts.StorageMode

@@ -471,16 +471,20 @@ public sealed class AssessmentToolService : IAssessmentToolService
         if (!_artifacts.IsConfigured)
             return Response<AssessmentReportArtifactDto>(tool, requestId, ToolStatuses.Unavailable, null, new[] { "ASSESSMENT_REPORT_STORE_NOT_CONFIGURED" });
         var reference = _artifacts.CreateArtifactRef(context.PatientRef, "assessment:" + string.Join("|", data.Records.Select(r => r.AssessmentRef)), data.SourceSnapshot, _options.ReportTemplateVersion);
-        if (!_artifacts.TryGet(reference, out _))
+        string? reportText;
+        try
         {
-            try { _artifacts.Store(reference, await _renderer.RenderPngAsync(BuildHtml(data), cancellationToken)); }
-            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
-            catch (Exception) { return Response<AssessmentReportArtifactDto>(tool, requestId, ToolStatuses.Unavailable, null, new[] { "ASSESSMENT_RENDERING_UNAVAILABLE" }); }
+            reportText = await PatientReportRendering.EnsureAsync(
+                _renderer, _artifacts, reference, () => BuildHtml(data),
+                PatientReportLayout.Assessment, request.IncludeReportText, cancellationToken);
         }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
+        catch (Exception) { return Response<AssessmentReportArtifactDto>(tool, requestId, ToolStatuses.Unavailable, null, new[] { "ASSESSMENT_RENDERING_UNAVAILABLE" }); }
         var origin = string.IsNullOrWhiteSpace(_images.PublicBaseUrl) ? baseUrl : _images.PublicBaseUrl;
         var url = origin.TrimEnd('/') + "/api/ai/patients/report-artifacts/" + Uri.EscapeDataString(reference) + "/content";
         return Response(tool, requestId, analysis.Status, new AssessmentReportArtifactDto
         {
+            ReportText = reportText,
             TenantSegments = AI_WebApi.Services.AITools.PatientContext.RecordTenantPresentation.Segments(data, context.Access),
             ArtifactRef = reference, ImageUrl = url, DisplayMarkdown = $"![线上量表记录]({url})", SourceSnapshot = data.SourceSnapshot,
             TemplateVersion = _options.ReportTemplateVersion, StorageMode = _artifacts.StorageMode

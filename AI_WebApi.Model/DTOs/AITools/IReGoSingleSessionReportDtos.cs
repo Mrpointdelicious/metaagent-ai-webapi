@@ -7,6 +7,7 @@ namespace AI_WebApi.Model.DTOs.AITools;
 public sealed class GenerateIReGoSingleSessionReportRequestDto
 {
     public string? ExpectedSourceSnapshot { get; init; }
+    public bool IncludeReportText { get; init; }
     public DifySystemContextDto? SystemContext { get; init; }
     public string? DataScope { get; init; }
     public string SessionRef { get; init; } = string.Empty;
@@ -45,6 +46,8 @@ public sealed class IReGoGamePerformanceEvaluationDto
 [JsonObject(NamingStrategyType = typeof(SnakeCaseNamingStrategy))]
 public sealed class IReGoSingleSessionReportArtifactDto
 {
+    [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
+    public string? ReportText { get; init; }
     public string SourceSnapshot { get; init; } = string.Empty;
     [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
     public IReadOnlyList<PatientTenantSegmentDto>? TenantSegments { get; init; }

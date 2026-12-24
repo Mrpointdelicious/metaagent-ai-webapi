@@ -18,6 +18,7 @@ public sealed class AssessmentToolRequestDto
     public DateTimeOffset? StartDate { get; init; }
     public DateTimeOffset? EndDate { get; init; }
     public string? ExpectedSourceSnapshot { get; init; }
+    public bool IncludeReportText { get; init; }
 }
 
 [JsonObject(NamingStrategyType = typeof(SnakeCaseNamingStrategy))]
@@ -157,6 +158,8 @@ public sealed class AssessmentScaleCoverageDto
 [JsonObject(NamingStrategyType = typeof(SnakeCaseNamingStrategy))]
 public sealed class AssessmentReportArtifactDto
 {
+    [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
+    public string? ReportText { get; init; }
     [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
     public IReadOnlyList<PatientTenantSegmentDto>? TenantSegments { get; init; }
     public string ArtifactRef { get; init; } = string.Empty;

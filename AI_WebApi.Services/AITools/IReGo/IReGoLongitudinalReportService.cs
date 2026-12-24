@@ -119,32 +119,30 @@ public sealed class IReGoLongitudinalReportService :
             IReGoReportContentFingerprint.LongitudinalSourceSnapshot(
                 analysis.Data),
             _options.LongitudinalTemplateVersion);
-        if (!_artifacts.TryGet(artifactRef, out _))
+        string? reportText;
+        try
         {
-            try
-            {
-                var html = _htmlBuilder.Build(analysis.Data);
-                var png = await _renderer.RenderPngAsync(html, cancellationToken);
-                _artifacts.Store(artifactRef, png);
-            }
-            catch (OperationCanceledException)
-                when (cancellationToken.IsCancellationRequested)
-            {
-                throw;
-            }
-            catch (Exception exception)
-            {
-                _logger.LogError(
-                    exception,
-                    "IREGO longitudinal report rendering failed. RequestId={RequestId}",
-                    requestId);
-                return Failure(
-                    requestId,
-                    IReGoReasonCodes.ReportRenderingUnavailable,
-                    ToolStatuses.Failed,
-                    analysis.Meta,
-                    "跨报告图片暂时无法生成，请稍后重试。");
-            }
+            reportText = await PatientReportRendering.EnsureAsync(
+                _renderer, _artifacts, artifactRef, () => _htmlBuilder.Build(analysis.Data),
+                PatientReportLayout.IReGoTrend, request.IncludeReportText, cancellationToken);
+        }
+        catch (OperationCanceledException)
+            when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception exception)
+        {
+            _logger.LogError(
+                exception,
+                "IREGO longitudinal report rendering failed. RequestId={RequestId}",
+                requestId);
+            return Failure(
+                requestId,
+                IReGoReasonCodes.ReportRenderingUnavailable,
+                ToolStatuses.Failed,
+                analysis.Meta,
+                "跨报告图片暂时无法生成，请稍后重试。");
         }
 
         var configuredBaseUrl = _options.PublicBaseUrl?.Trim().TrimEnd('/');
@@ -160,6 +158,7 @@ public sealed class IReGoLongitudinalReportService :
             ToolStatuses.Available,
             new IReGoLongitudinalReportArtifactDto
             {
+                ReportText = reportText,
                 SourceSnapshot = analysis.Data.SourceSnapshot,
                 TenantSegments = AI_WebApi.Services.AITools.PatientContext.RecordTenantPresentation.Segments(analysis.Data, context.Access),
                 ArtifactRef = artifactRef,

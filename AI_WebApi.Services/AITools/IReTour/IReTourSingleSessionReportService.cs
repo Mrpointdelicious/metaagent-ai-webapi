@@ -119,32 +119,30 @@ public sealed class IReTourSingleSessionReportService :
             IReTourReportContentFingerprint.SingleTrainingScope(analysis.Data),
             IReTourReportContentFingerprint.SingleSourceSnapshot(analysis.Data),
             _options.SingleReportTemplateVersion);
-        if (!_artifacts.TryGet(artifactRef, out _))
+        string? reportText;
+        try
         {
-            try
-            {
-                var html = _htmlBuilder.Build(analysis.Data);
-                var png = await _renderer.RenderPngAsync(html, cancellationToken);
-                _artifacts.Store(artifactRef, png);
-            }
-            catch (OperationCanceledException)
-                when (cancellationToken.IsCancellationRequested)
-            {
-                throw;
-            }
-            catch (Exception exception)
-            {
-                _logger.LogError(
-                    exception,
-                    "IReTour single-session report rendering failed. RequestId={RequestId}",
-                    requestId);
-                return Failure(
-                    requestId,
-                    IReTourReasonCodes.ReportRenderingUnavailable,
-                    ToolStatuses.Failed,
-                    analysis.Meta,
-                    "报告图片暂时无法生成，请稍后重试。");
-            }
+            reportText = await PatientReportRendering.EnsureAsync(
+                _renderer, _artifacts, artifactRef, () => _htmlBuilder.Build(analysis.Data),
+                PatientReportLayout.IReTourSingle, request.IncludeReportText, cancellationToken);
+        }
+        catch (OperationCanceledException)
+            when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception exception)
+        {
+            _logger.LogError(
+                exception,
+                "IReTour single-session report rendering failed. RequestId={RequestId}",
+                requestId);
+            return Failure(
+                requestId,
+                IReTourReasonCodes.ReportRenderingUnavailable,
+                ToolStatuses.Failed,
+                analysis.Meta,
+                "报告图片暂时无法生成，请稍后重试。");
         }
 
         var imageUrl = ImageUrl(requestBaseUrl, artifactRef);
@@ -154,6 +152,7 @@ public sealed class IReTourSingleSessionReportService :
             ToolStatuses.Available,
             new IReTourSingleSessionReportArtifactDto
             {
+                ReportText = reportText,
                 TenantSegments = AI_WebApi.Services.AITools.PatientContext.RecordTenantPresentation.Segments(analysis.Data, context.Access),
                 ArtifactRef = artifactRef,
                 SourceSnapshot = snapshot,

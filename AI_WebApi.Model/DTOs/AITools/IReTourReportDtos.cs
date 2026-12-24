@@ -7,6 +7,7 @@ namespace AI_WebApi.Model.DTOs.AITools;
 public sealed class GenerateIReTourSingleSessionReportRequestDto
 {
     public string? ExpectedSourceSnapshot { get; init; }
+    public bool IncludeReportText { get; init; }
     public DifySystemContextDto? SystemContext { get; init; }
     public string? DataScope { get; init; }
     public string SessionRef { get; init; } = string.Empty;
@@ -21,6 +22,8 @@ public sealed class GenerateIReTourSingleSessionReportRequestDto
 [JsonObject(NamingStrategyType = typeof(SnakeCaseNamingStrategy))]
 public sealed class IReTourSingleSessionReportArtifactDto
 {
+    [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
+    public string? ReportText { get; init; }
     [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
     public IReadOnlyList<PatientTenantSegmentDto>? TenantSegments { get; init; }
     public string SourceSnapshot { get; init; } = string.Empty;
@@ -37,6 +40,7 @@ public sealed class IReTourSingleSessionReportArtifactDto
 public sealed class GenerateIReTourLongitudinalReportRequestDto
 {
     public string? ExpectedSourceSnapshot { get; init; }
+    public bool IncludeReportText { get; init; }
     public DifySystemContextDto? SystemContext { get; init; }
     public string? DataScope { get; init; }
     public string SelectionMode { get; init; } = "latest_count";
@@ -54,6 +58,8 @@ public sealed class GenerateIReTourLongitudinalReportRequestDto
 [JsonObject(NamingStrategyType = typeof(SnakeCaseNamingStrategy))]
 public sealed class IReTourLongitudinalReportArtifactDto
 {
+    [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
+    public string? ReportText { get; init; }
     [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
     public IReadOnlyList<PatientTenantSegmentDto>? TenantSegments { get; init; }
     public string SourceSnapshot { get; init; } = string.Empty;
