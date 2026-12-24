@@ -21,7 +21,8 @@ public sealed class IReGoReportImageOptions
     public int CacheTtlSeconds { get; set; } = 600;
     public int MaxImageBytes { get; set; } = 5 * 1024 * 1024;
     public int MaxCacheBytes { get; set; } = 128 * 1024 * 1024;
-    public string TemplateVersion { get; set; } = "irego-single-v2";
+    public const string DefaultSingleTemplateVersion = "irego-single-v3";
+    public string TemplateVersion { get; set; } = DefaultSingleTemplateVersion;
     public string LongitudinalTemplateVersion { get; set; } =
         "irego-longitudinal-v6";
     public string BrowserExecutablePath { get; set; } = "/usr/bin/chromium";

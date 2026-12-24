@@ -1,3 +1,4 @@
+using AI_WebApi.Model.AITools;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Serialization;
 
@@ -57,7 +58,7 @@ public sealed class IReGoSingleSessionReportArtifactDto
     public string ImageUrl { get; init; } = string.Empty;
     public string DisplayMarkdown { get; init; } = string.Empty;
     public DateTimeOffset? ExpiresAt { get; init; }
-    public string TemplateVersion { get; init; } = "irego-single-v2";
+    public string TemplateVersion { get; init; } = IReGoReportImageOptions.DefaultSingleTemplateVersion;
 }
 
 public enum ReportImageAccessStatus

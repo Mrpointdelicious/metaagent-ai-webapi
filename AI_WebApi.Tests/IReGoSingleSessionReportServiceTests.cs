@@ -46,6 +46,27 @@ public sealed class IReGoSingleSessionReportServiceTests
     }
 
     [Fact]
+    public async Task Single_v3_uses_a_new_image_key_and_keeps_the_v2_image_readable()
+    {
+        var options = OptionsValue();
+        var renderer = new FakeRenderer();
+        var store = new EphemeralIReGoReportArtifactStore(Options.Create(options));
+        var service = new IReGoSingleSessionReportService(
+            new FakeAnalysisService("completed"), new FakeHtmlBuilder(), renderer, store,
+            Options.Create(options), NullLogger<IReGoSingleSessionReportService>.Instance);
+
+        var old = await service.GenerateAsync(Context(), Request(), "https://reports.example.test", "old");
+        options.ReportImage.TemplateVersion = new IReGoReportImageOptions().TemplateVersion;
+        var current = await service.GenerateAsync(Context(), Request(), "https://reports.example.test", "new");
+
+        Assert.Equal("irego-single-v2", old.Data!.TemplateVersion);
+        Assert.Equal("irego-single-v3", current.Data!.TemplateVersion);
+        Assert.NotEqual(old.Data.ArtifactRef, current.Data.ArtifactRef);
+        Assert.Equal(2, renderer.CallCount);
+        Assert.Equal(FakeRenderer.Png, service.ResolveArtifact(old.Data.ArtifactRef).Bytes);
+    }
+
+    [Fact]
     public async Task Completed_session_is_rendered_once_and_returned_by_stable_artifact_url()
     {
         var options = OptionsValue();

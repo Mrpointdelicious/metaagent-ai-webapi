@@ -55,6 +55,8 @@ public sealed class IReGoSingleSessionReportHtmlBuilderTests
         Assert.DoesNotContain("训练游戏得分", heroHtml);
         Assert.Equal(4, CountOccurrences(heroHtml, "<span>"));
         Assert.Contains("计划与实际训练对照", html);
+        Assert.DoesNotContain("计划中未完成的训练", html);
+        Assert.DoesNotContain("实际完成的计划外训练", html);
         var comparisonStart = html.IndexOf(
             "计划与实际训练对照",
             StringComparison.Ordinal);
@@ -102,6 +104,54 @@ public sealed class IReGoSingleSessionReportHtmlBuilderTests
         Assert.Contains("纳入统计的计划项目共1项，其中0项与实际训练匹配", html);
         Assert.Contains("实际训练与原计划有差异，完成率只反映项目匹配情况", html);
         Assert.Contains("得分1分，本次游戏表现评价为<b>未评价</b>", html);
+        Assert.DoesNotContain("第一列 · 计划", html);
+        Assert.Contains("计划中未完成的训练", html);
+        Assert.Contains("实际完成的计划外训练", html);
+    }
+
+    [Fact]
+    public void Comparison_pairs_by_sequence_and_separates_unmatched_items_from_completion()
+    {
+        var analysis = new IReGoSessionAnalysisDto
+        {
+            Time = new IReGoSessionTimeDto { TrainingState = "completed" },
+            Plan = new IReGoPlanDetailDto
+            {
+                Blocks = new[]
+                {
+                    Block(2, "sit_stand", "training", "坐站训练", Metric("plan_set_time", 5)),
+                    Block(1, "walking", "training", "步行训练")
+                }
+            },
+            ReportBlocks = new[]
+            {
+                Block(1, "game", "game", "拼图<一>", Metric("game_score", 12)),
+                Block(2, "walking", "training", "步行训练")
+            },
+            BlockComparison = new[]
+            {
+                new IReGoBlockComparisonDto { ReportSequence = 1, Status = "unplanned_report_block" },
+                new IReGoBlockComparisonDto { PlanSequence = 2, Status = "planned_without_result" },
+                new IReGoBlockComparisonDto { PlanSequence = 1, ReportSequence = 2, Status = "matched_with_warning" },
+                new IReGoBlockComparisonDto { PlanSequence = 2, Status = "planned_without_result" }
+            }
+        };
+
+        var html = new IReGoSingleSessionReportHtmlBuilder().Build(analysis, CompletionOnlyEvaluation());
+        var start = html.IndexOf("计划与实际训练对照", StringComparison.Ordinal);
+        var missing = html.IndexOf("计划中未完成的训练", StringComparison.Ordinal);
+        var extra = html.IndexOf("实际完成的计划外训练", StringComparison.Ordinal);
+        var end = html.IndexOf("各训练项目详情", StringComparison.Ordinal);
+        Assert.True(start >= 0 && start < missing && missing < extra && extra < end);
+        Assert.Contains("计划项目完成率</span><strong>50%", html);
+        Assert.Contains("纳入统计的计划项目共2项，其中1项与实际训练匹配", html);
+        Assert.Equal(2, CountOccurrences(html[start..missing], "步行训练"));
+        Assert.Equal(1, CountOccurrences(html[missing..extra], "第2项计划"));
+        Assert.Contains("设置训练时长", html[missing..extra]);
+        Assert.Contains("第1项训练", html[extra..end]);
+        Assert.Contains("拼图&lt;一&gt;", html[extra..end]);
+        Assert.DoesNotContain("训练得分", html[extra..end]);
+        Assert.Contains("训练得分", html[end..]);
     }
 
     [Fact]

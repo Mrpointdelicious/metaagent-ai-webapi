@@ -1,0 +1,5 @@
+# Load after the site's primary Compose file to override an older env_file template key.
+services:
+  ai_webapi_scene:
+    environment:
+      IReGoTools__ReportImage__TemplateVersion: "irego-single-v3"
