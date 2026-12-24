@@ -41,10 +41,11 @@ public sealed class IReGoSingleSessionReportHtmlBuilderTests
             analysis,
             Evaluation(1, "excellent"));
 
-        Assert.Contains("完成率", html);
-        Assert.Contains("100%", html);
+        Assert.Contains("本次训练已结束", html);
+        Assert.Contains("计划项目完成率</span><strong>100%", html);
         Assert.Contains("AI评价", html);
-        Assert.Contains("本次完成率100%", html);
+        Assert.Contains("纳入统计的计划项目共1项，其中1项与实际训练匹配", html);
+        Assert.DoesNotContain("实际训练与原计划有差异", html);
         Assert.Contains("本次游戏表现评价为<b>未评价</b>", html);
         Assert.Contains("宇宙拼图", html);
         Assert.Contains("训练得分", html);
@@ -70,6 +71,37 @@ public sealed class IReGoSingleSessionReportHtmlBuilderTests
         Assert.DoesNotContain("样本计数", html);
         Assert.DoesNotContain("ReportMode", html);
         Assert.DoesNotContain("数据质量", html);
+    }
+
+    [Fact]
+    public void Completed_session_explains_unmatched_plan_items_using_only_eligible_items()
+    {
+        var analysis = new IReGoSessionAnalysisDto
+        {
+            Time = new IReGoSessionTimeDto { TrainingState = "completed" },
+            Plan = new IReGoPlanDetailDto
+            {
+                Blocks = new[]
+                {
+                    Block(1, "sit_stand", "training", "坐站训练"),
+                    Block(2, "unknown", "unknown", "其他项目")
+                }
+            },
+            ReportBlocks = new[]
+            {
+                Block(1, "walking", "training", "步行训练"),
+                Block(2, "game", "game", "训练游戏", Metric("game_score", 1))
+            }
+        };
+
+        var html = new IReGoSingleSessionReportHtmlBuilder().Build(
+            analysis, CompletionOnlyEvaluation());
+
+        Assert.Contains("本次训练已结束", html);
+        Assert.Contains("计划项目完成率</span><strong>0%", html);
+        Assert.Contains("纳入统计的计划项目共1项，其中0项与实际训练匹配", html);
+        Assert.Contains("实际训练与原计划有差异，完成率只反映项目匹配情况", html);
+        Assert.Contains("得分1分，本次游戏表现评价为<b>未评价</b>", html);
     }
 
     [Fact]

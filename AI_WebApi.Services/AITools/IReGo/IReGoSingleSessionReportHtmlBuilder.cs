@@ -234,7 +234,7 @@ public sealed class IReGoSingleSessionReportHtmlBuilder :
         html.Append("<div class=\"hero-meta\">");
         HeroFact(html, "预约时间", FormatTime(analysis.Time.ScheduledAt));
         HeroFact(html, "报告记录时间", FormatTime(analysis.Time.ReportRecordedAt));
-        HeroFact(html, "训练状态", "完整完成");
+        HeroFact(html, "训练状态", "本次训练已结束");
         HeroFact(html, "实际训练项目", $"{reportCount} 项");
 
         html.Append("</div></header>");
@@ -258,7 +258,7 @@ public sealed class IReGoSingleSessionReportHtmlBuilder :
         Count(html, "实际训练", reportCount);
         html.Append("</div>");
         var percent = Math.Clamp(evaluation.CompletionRate, 0, 100);
-        html.Append("<div class=\"completion-row\"><span>完成率</span><strong>")
+        html.Append("<div class=\"completion-row\"><span>计划项目完成率</span><strong>")
             .Append(percent.ToString("0.#", CultureInfo.InvariantCulture))
             .Append("%</strong></div><div class=\"completion-bar\"><i style=\"width:")
             .Append(percent.ToString("0.##", CultureInfo.InvariantCulture))
@@ -317,11 +317,16 @@ public sealed class IReGoSingleSessionReportHtmlBuilder :
         IReGoSingleSessionEvaluationResult evaluation)
     {
         html.Append("<div class=\"smart-evaluation\"><strong>AI评价</strong><span>");
-        html.Append("本次完成率")
-            .Append(evaluation.CompletionRate.ToString(
-                "0.#",
-                CultureInfo.InvariantCulture))
-            .Append("%，完成率");
+        html.Append("纳入统计的计划项目共")
+            .Append(evaluation.CompletionDenominator)
+            .Append("项，其中")
+            .Append(evaluation.CompletionNumerator)
+            .Append("项与实际训练匹配。");
+        if (evaluation.CompletionNumerator < evaluation.CompletionDenominator)
+        {
+            html.Append("实际训练与原计划有差异，完成率只反映项目匹配情况。");
+        }
+        html.Append("计划项目完成率");
         if (evaluation.CompletionLevel == "boundary")
         {
             html.Append("处于<b>分界值</b>");

@@ -15,7 +15,7 @@ namespace AI_WebApi.Services.AITools.IReGo;
 internal static class IReGoReportContentFingerprint
 {
     internal const string SingleContentProfile =
-        "irego-single-content-v1";
+        "irego-single-content-v2";
     internal const string SingleEvaluationRules =
         "irego-single-evaluation-v2";
     internal const string LongitudinalContentProfile =
