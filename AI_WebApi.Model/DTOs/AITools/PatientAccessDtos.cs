@@ -39,6 +39,8 @@ public sealed class PatientQueryScopeDto
 public sealed class PatientAccessResolutionDto
 {
     public string PatientRef { get; init; } = string.Empty;
+    [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
+    public string? PatientMemoryRef { get; init; }
     public int IncludedAccountCount { get; init; }
     public string BindingStatus { get; init; } = "resolved";
 }

@@ -1,17 +1,61 @@
+using AI_WebApi.Controllers;
 using AI_WebApi.IServices.AITools;
 using AI_WebApi.Model.AITools;
 using AI_WebApi.Model.Domain.IReGo;
 using AI_WebApi.Model.DTOs.AITools;
 using AI_WebApi.Model.Entities;
 using AI_WebApi.Repository.AITools;
+using AI_WebApi.Security;
 using AI_WebApi.Services.AITools.IReGo;
 using AI_WebApi.Services.AITools.PatientContext;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Options;
+using Newtonsoft.Json.Linq;
 
 namespace AI_WebApi.Tests;
 
 public sealed class PatientAccessContextTests
 {
+    private static JObject IdentityData(int id, string role = "patient", int? tenant = null, string user = "first")
+    {
+        var http = new DefaultHttpContext();
+        http.Items[PatientV2ScopeFilter.ContextItemKey] = new TrustedPatientContext
+        {
+            PatientId = id,
+            Access = new PatientAccessContext(Key)
+            {
+                AnchorUserId = id, ActorRole = role, Subject = user, CurrentBusinessId = tenant,
+                DataScope = tenant.HasValue ? "current_tenant" : "all_tenants",
+                ScopeFingerprint = $"{id}|{role}|{user}|{tenant}"
+            }
+        };
+        var controller = new PatientAccessV2Controller { ControllerContext = new() { HttpContext = http } };
+        var result = Assert.IsType<OkObjectResult>(controller.Resolve(new()).Result);
+        return (JObject)JObject.FromObject(result.Value!)["data"]!;
+    }
+
+    [Fact]
+    public void Memory_reference_follows_the_global_patient_without_sharing_report_scope()
+    {
+        var first = IdentityData(7);
+        var otherEntry = IdentityData(7, tenant: 2, user: "second");
+        Assert.NotEqual(first.Value<string>("patient_ref"), otherEntry.Value<string>("patient_ref"));
+        var memory = first.Value<string>("patient_memory_ref");
+        Assert.Equal(new PatientAccessContext(Key).Reference("patient_memory_v1", "project.dbuser|7"), memory);
+        Assert.Equal(memory, otherEntry.Value<string>("patient_memory_ref"));
+        Assert.NotEqual(memory, IdentityData(8).Value<string>("patient_memory_ref"));
+    }
+
+    [Theory]
+    [InlineData(7, "doctor")]
+    [InlineData(7, "student")]
+    [InlineData(0, "patient")]
+    public void Only_patient_self_gets_a_memory_reference(int id, string role)
+    {
+        Assert.Null(IdentityData(id, role, tenant: 1)["patient_memory_ref"]);
+    }
+
     [Fact]
     public async Task Scope_does_not_change_with_phone_profile_or_membership_of_another_account()
     {
