@@ -91,9 +91,10 @@ public sealed class AssessmentToolFamilySmokeTests
     public void Tool_family_catalog_smoke()
     {
         var ready = PatientToolFamilies.All.Where(f => f.ImplementationStatus == "implemented").ToArray();
-        Assert.Equal(4, ready.Length);
-        Assert.All(ready, f => Assert.Equal(6, f.Tools.Count));
-        Assert.Equal(24, ready.SelectMany(f => f.Tools.Values).Distinct().Count());
+        Assert.Equal(5, ready.Length);
+        Assert.All(ready.Where(f => f.ObjectType != "wearable"), f => Assert.Equal(6, f.Tools.Count));
+        Assert.Equal(3, ready.Single(f => f.ObjectType == "wearable").Tools.Count);
+        Assert.Equal(27, ready.SelectMany(f => f.Tools.Values).Distinct().Count());
         Assert.Empty(PatientToolFamilies.All.Single(f => f.ObjectType == "iremo").Tools);
     }
 

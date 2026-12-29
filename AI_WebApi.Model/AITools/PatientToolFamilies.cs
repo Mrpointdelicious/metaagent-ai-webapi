@@ -16,6 +16,12 @@ public static class PatientToolFamilies
         Family("irego", "project", IReGoContract.Version),
         Family("iretour", "project", "iretour-2.0.0"),
         Family("irecog", "project", "irecog-2.0.0"),
+        new PatientToolFamily("wearable", "project", "2.0.0", "implemented", new Dictionary<string, string>
+        {
+            ["summary"] = "get_wearable_health_summary",
+            ["metrics"] = "get_wearable_health_metrics",
+            ["status"] = "get_wearable_health_status"
+        }),
         new PatientToolFamily("assessment", "project", AssessmentToolOptions.ContractVersion, "implemented", new Dictionary<string, string>
         {
             ["overview"] = "get_assessment_patient_context", ["history"] = "get_assessment_patient_history",
