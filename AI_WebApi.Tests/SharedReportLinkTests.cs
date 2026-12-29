@@ -17,7 +17,7 @@ namespace AI_WebApi.Tests;
 public sealed class SharedReportLinkTests
 {
     [Fact]
-    public void Shared_link_reads_artifact_without_identity_or_grant()
+    public async Task Shared_link_reads_artifact_without_identity_or_grant()
     {
         var store = Store();
         var reference = store.CreateArtifactRef(
@@ -28,7 +28,7 @@ public sealed class SharedReportLinkTests
         store.Store(reference, new byte[] { 1, 2, 3, 4 });
 
         var controller = Controller(store);
-        var result = controller.SharedReportContent(reference);
+        var result = await controller.SharedReportContent(reference);
 
         var file = Assert.IsType<FileContentResult>(result);
         Assert.Equal("image/png", file.ContentType);
@@ -36,7 +36,7 @@ public sealed class SharedReportLinkTests
     }
 
     [Fact]
-    public void Shared_link_uses_long_lived_cache_header()
+    public async Task Shared_link_uses_long_lived_cache_header()
     {
         var store = Store();
         var reference = store.CreateArtifactRef(
@@ -47,21 +47,21 @@ public sealed class SharedReportLinkTests
         store.Store(reference, new byte[] { 9 });
         var controller = Controller(store);
 
-        controller.SharedReportContent(reference);
+        await controller.SharedReportContent(reference);
 
         Assert.Equal("private, max-age=31536000, immutable",
             controller.Response.Headers["Cache-Control"].ToString());
     }
 
     [Fact]
-    public void Shared_link_returns_not_found_for_unknown_or_malformed_ref()
+    public async Task Shared_link_returns_not_found_for_unknown_or_malformed_ref()
     {
         var controller = Controller(Store());
-        Assert.IsType<NotFoundResult>(controller.SharedReportContent("irego_scope_v2_" + new string('0', 64)));
-        Assert.IsType<NotFoundResult>(controller.SharedReportContent("../etc/passwd"));
+        Assert.IsType<NotFoundResult>(await controller.SharedReportContent("irego_scope_v2_" + new string('0', 64)));
+        Assert.IsType<NotFoundResult>(await controller.SharedReportContent("../etc/passwd"));
     }
 
-    private static PatientReportArtifactsV2Controller Controller(IIReGoReportArtifactStore store) =>
+    internal static PatientReportArtifactsV2Controller Controller(IIReGoReportArtifactStore store) =>
         new(new StubResolver(), store,
             Options.Create(new PatientAccessOptions { IdentitySigningKey = new string('k', 40) }))
         { ControllerContext = new() { HttpContext = new DefaultHttpContext() } };

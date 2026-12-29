@@ -119,11 +119,13 @@ public sealed class IReTourSingleSessionReportService :
             IReTourReportContentFingerprint.SingleTrainingScope(analysis.Data),
             IReTourReportContentFingerprint.SingleSourceSnapshot(analysis.Data),
             _options.SingleReportTemplateVersion);
+        var segments = AI_WebApi.Services.AITools.PatientContext.RecordTenantPresentation.Segments(analysis.Data, context.Access);
         string? reportText;
         try
         {
             reportText = await PatientReportRendering.EnsureAsync(
                 _renderer, _artifacts, artifactRef, () => _htmlBuilder.Build(analysis.Data),
+                PatientReportRendering.Metadata(context, segments, "iretour_single", _options.SingleReportTemplateVersion),
                 PatientReportLayout.IReTourSingle, request.IncludeReportText, cancellationToken);
         }
         catch (OperationCanceledException)
@@ -153,7 +155,7 @@ public sealed class IReTourSingleSessionReportService :
             new IReTourSingleSessionReportArtifactDto
             {
                 ReportText = reportText,
-                TenantSegments = AI_WebApi.Services.AITools.PatientContext.RecordTenantPresentation.Segments(analysis.Data, context.Access),
+                TenantSegments = segments,
                 ArtifactRef = artifactRef,
                 SourceSnapshot = snapshot,
                 StorageMode = _artifacts.StorageMode,

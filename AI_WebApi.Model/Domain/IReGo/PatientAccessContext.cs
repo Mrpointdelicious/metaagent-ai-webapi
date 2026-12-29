@@ -18,6 +18,7 @@ public sealed class PatientAccessContext
     public IReadOnlyDictionary<int, string?> Institutions { get; init; } = new Dictionary<int, string?>();
     private readonly ConcurrentDictionary<string, byte> _issues = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, RecordTenantDto> _records = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, int> _tenantIds = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, string> _owners = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, (RecordTenantDto Tenant, string? Owner)> _references = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, string> _referenceRecords = new(StringComparer.Ordinal);
@@ -34,13 +35,30 @@ public sealed class PatientAccessContext
     {
         if (id is not > 0) return new();
         Institutions.TryGetValue(id.Value, out var name);
+        var reference = Reference("tenant", id.Value.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        _tenantIds[reference] = id.Value;
         return new RecordTenantDto
         {
-            TenantRef = Reference("tenant", id.Value.ToString(System.Globalization.CultureInfo.InvariantCulture)),
+            TenantRef = reference,
             DisplayName = string.IsNullOrWhiteSpace(name) ? "所属机构名称暂缺" : name,
             AttributionStatus = "verified", AttributionBasis = basis,
             NameSource = string.IsNullOrWhiteSpace(name) ? "unavailable" : "current_directory"
         };
+    }
+
+    // Persist only institutions actually represented on this report, never the whole directory.
+    public int[]? ReportTenantIds(IReadOnlyList<PatientTenantSegmentDto> segments)
+    {
+        if (segments.Count == 0) return null;
+        var ids = new SortedSet<int>();
+        foreach (var segment in segments)
+        {
+            var tenant = segment.RecordTenant;
+            if (tenant.AttributionStatus != "verified" || tenant.TenantRef == null ||
+                !_tenantIds.TryGetValue(tenant.TenantRef, out var id)) return null;
+            ids.Add(id);
+        }
+        return ids.ToArray();
     }
 
     public RecordTenantDto Observe(string sourceRecord, int? tenant, string basis, int? ownerId = null)

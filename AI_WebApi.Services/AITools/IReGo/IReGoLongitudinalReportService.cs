@@ -119,11 +119,13 @@ public sealed class IReGoLongitudinalReportService :
             IReGoReportContentFingerprint.LongitudinalSourceSnapshot(
                 analysis.Data),
             _options.LongitudinalTemplateVersion);
+        var segments = AI_WebApi.Services.AITools.PatientContext.RecordTenantPresentation.Segments(analysis.Data, context.Access);
         string? reportText;
         try
         {
             reportText = await PatientReportRendering.EnsureAsync(
                 _renderer, _artifacts, artifactRef, () => _htmlBuilder.Build(analysis.Data),
+                PatientReportRendering.Metadata(context, segments, "irego_trend", _options.LongitudinalTemplateVersion),
                 PatientReportLayout.IReGoTrend, request.IncludeReportText, cancellationToken);
         }
         catch (OperationCanceledException)
@@ -160,7 +162,7 @@ public sealed class IReGoLongitudinalReportService :
             {
                 ReportText = reportText,
                 SourceSnapshot = analysis.Data.SourceSnapshot,
-                TenantSegments = AI_WebApi.Services.AITools.PatientContext.RecordTenantPresentation.Segments(analysis.Data, context.Access),
+                TenantSegments = segments,
                 ArtifactRef = artifactRef,
                 StorageMode = _artifacts.StorageMode,
                 ImageUrl = imageUrl,

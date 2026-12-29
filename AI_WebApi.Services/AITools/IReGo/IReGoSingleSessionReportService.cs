@@ -121,11 +121,13 @@ public sealed class IReGoSingleSessionReportService :
                 evaluation),
             _options.TemplateVersion);
 
+        var segments = AI_WebApi.Services.AITools.PatientContext.RecordTenantPresentation.Segments(analysis.Data, context.Access);
         string? reportText;
         try
         {
             reportText = await PatientReportRendering.EnsureAsync(
                 _renderer, _artifacts, artifactRef, () => _htmlBuilder.Build(analysis.Data, evaluation.Presentation),
+                PatientReportRendering.Metadata(context, segments, "irego_single", _options.TemplateVersion),
                 PatientReportLayout.IReGoSingle, request.IncludeReportText, cancellationToken);
         }
         catch (OperationCanceledException)
@@ -162,7 +164,7 @@ public sealed class IReGoSingleSessionReportService :
             {
                 ReportText = reportText,
                 SourceSnapshot = analysis.Data.SourceSnapshot,
-                TenantSegments = AI_WebApi.Services.AITools.PatientContext.RecordTenantPresentation.Segments(analysis.Data, context.Access),
+                TenantSegments = segments,
                 ArtifactRef = artifactRef,
                 StorageMode = _artifacts.StorageMode,
                 ImageUrl = imageUrl,

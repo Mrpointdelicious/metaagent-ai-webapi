@@ -108,11 +108,13 @@ public sealed class IReTourLongitudinalReportService :
             IReTourReportContentFingerprint.LongitudinalTrainingScope(analysis.Data),
             IReTourReportContentFingerprint.LongitudinalSourceSnapshot(analysis.Data),
             _options.LongitudinalReportTemplateVersion);
+        var segments = AI_WebApi.Services.AITools.PatientContext.RecordTenantPresentation.Segments(analysis.Data, context.Access);
         string? reportText;
         try
         {
             reportText = await PatientReportRendering.EnsureAsync(
                 _renderer, _artifacts, artifactRef, () => _htmlBuilder.Build(analysis.Data),
+                PatientReportRendering.Metadata(context, segments, "iretour_trend", _options.LongitudinalReportTemplateVersion),
                 PatientReportLayout.IReTourTrend, request.IncludeReportText, cancellationToken);
         }
         catch (OperationCanceledException)
@@ -142,7 +144,7 @@ public sealed class IReTourLongitudinalReportService :
             new IReTourLongitudinalReportArtifactDto
             {
                 ReportText = reportText,
-                TenantSegments = AI_WebApi.Services.AITools.PatientContext.RecordTenantPresentation.Segments(analysis.Data, context.Access),
+                TenantSegments = segments,
                 ArtifactRef = artifactRef,
                 SourceSnapshot = snapshot,
                 StorageMode = _artifacts.StorageMode,

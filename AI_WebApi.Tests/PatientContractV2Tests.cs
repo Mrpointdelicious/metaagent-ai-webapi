@@ -159,7 +159,14 @@ public sealed class PatientContractV2Tests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task History_reads_the_original_bytes_by_reference_after_the_download_URL_expires(bool requireProof)
+    public Task History_reads_the_original_bytes_by_reference_after_the_download_URL_expires(bool requireProof) =>
+        VerifyHistoryAsync(requireProof, false);
+
+    [ReportPostgresFact]
+    public Task PostgreSQL_history_preserves_the_original_grant_and_current_binding_checks() =>
+        VerifyHistoryAsync(true, true);
+
+    private static async Task VerifyHistoryAsync(bool requireProof, bool postgres)
     {
         using var db = new PatientAccessTestDatabase();
         var options = Options.Create(new PatientAccessOptions { IdentitySigningKey = Key, RequireIdentityProof = requireProof });
@@ -170,10 +177,13 @@ public sealed class PatientContractV2Tests
         var images = Options.Create(new IReGoToolOptions { DifyServiceBearerToken = "history-test-service" });
         images.Value.ReportImage.SigningKey = Key;
         images.Value.ReportImage.PublicBaseUrl = "http://localhost:15043";
-        var store = new EphemeralIReGoReportArtifactStore(images);
+        IIReGoReportArtifactStore store = postgres
+            ? new PostgreSqlReportArtifactStore(images, ReportPostgresFactAttribute.Connection)
+            : new EphemeralIReGoReportArtifactStore(images);
         var reference = store.CreateArtifactRef(original.Context!.PatientRef, "session", "snapshot", "template");
         var bytes = new byte[] { 3, 4, 5 };
-        store.Store(reference, bytes);
+        await store.StoreAsync(reference, bytes, new(original.Context.PatientId, null, null,
+            "all_tenants", original.Context.Access!.ScopeFingerprint, "irego_single", "template"), default);
         var receipt = PatientArtifactGrantCodec.Issue(new(reference, original.Context.Access!.ScopeFingerprint,
             "all_tenants", proof, DateTimeOffset.UtcNow.AddMinutes(-1).ToUnixTimeSeconds()), Key);
         var api = new PatientReportArtifactsV2Controller(resolver, store, options)

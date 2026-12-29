@@ -12,6 +12,31 @@ namespace AI_WebApi.Tests;
 
 public sealed class IReGoSingleSessionReportServiceTests
 {
+    [ReportPostgresFact]
+    public async Task Postgres_reuses_the_original_png_when_report_text_is_requested_later()
+    {
+        var options = Options.Create(OptionsValue());
+        options.Value.ReportImage.SigningKey = Guid.NewGuid().ToString("N");
+        options.Value.ReportImage.Mode = "PostgreSQL";
+        var renderer = new FakeRenderer();
+        IReGoSingleSessionReportService CreateService() => new(
+            new FakeAnalysisService("completed"), new FakeHtmlBuilder(), renderer,
+            new PostgreSqlReportArtifactStore(options, ReportPostgresFactAttribute.Connection),
+            options, NullLogger<IReGoSingleSessionReportService>.Instance);
+        var generated = await CreateService().GenerateAsync(Context(), Request(), "https://reports.example.test", "first");
+        Assert.Equal(ToolStatuses.Available, generated.Status);
+        Assert.Equal("postgresql", generated.Data!.StorageMode);
+        var input = JObject.FromObject(Request());
+        input["include_report_text"] = true;
+        var reopened = CreateService();
+        var read = await reopened.GenerateAsync(Context(), input.ToObject<GenerateIReGoSingleSessionReportRequestDto>()!,
+            "https://reports.example.test", "second");
+        Assert.Equal(generated.Data.ImageUrl, read.Data!.ImageUrl);
+        Assert.Equal("训练总览", read.Data.ReportText);
+        Assert.Equal(1, renderer.CallCount);
+        Assert.Equal(FakeRenderer.Png, reopened.ResolveArtifact(generated.Data.ArtifactRef).Bytes);
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

@@ -5,6 +5,7 @@ using AI_WebApi.Services.AITools.PatientContext;
 using AI_WebApi.Security;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Options;
+using Npgsql;
 
 namespace AI_WebApi.Controllers;
 
@@ -52,7 +53,7 @@ public sealed class PatientReportArtifactsV2Controller : ControllerBase
         if (access.AnchorUserId != previous.Identity.AnchorUserId || access.ScopeFingerprint != previous.ScopeFingerprint)
             return StatusCode(403);
         Response.Headers["X-Content-Type-Options"] = "nosniff";
-        return _store.TryGet(artifactRef, out var bytes) ? File(bytes, "image/png") : NotFound();
+        return await ReadImageAsync(artifactRef, ct);
     }
 
     /// <summary>
@@ -61,11 +62,13 @@ public sealed class PatientReportArtifactsV2Controller : ControllerBase
     /// Possession of the full ref is the capability; no identity proof, no access_grant, no expiry.
     /// </summary>
     [HttpGet("/api/ai/shared-reports/{artifactRef}/content")]
-    public IActionResult SharedReportContent(string artifactRef)
+    public async Task<IActionResult> SharedReportContent(string artifactRef, CancellationToken ct = default)
     {
-        Response.Headers["Cache-Control"] = "private, max-age=31536000, immutable";
         Response.Headers["X-Content-Type-Options"] = "nosniff";
-        return _store.TryGet(artifactRef, out var bytes) ? File(bytes, "image/png") : NotFound();
+        var result = await ReadImageAsync(artifactRef, ct);
+        if (result is FileContentResult)
+            Response.Headers["Cache-Control"] = "private, max-age=31536000, immutable";
+        return result;
     }
 
     [HttpGet("/api/ai/patients/report-artifacts/{artifactRef}/content")]
@@ -84,6 +87,20 @@ public sealed class PatientReportArtifactsV2Controller : ControllerBase
             IdentityContextToken = PatientIdentityProofCodec.IssueForAccess(identity, _options)
         }, grant.DataScope, HttpContext.TraceIdentifier, ct);
         if (!resolved.IsSuccess || resolved.Context!.Access!.ScopeFingerprint != grant.ScopeFingerprint) return StatusCode(403);
-        return _store.TryGet(artifactRef, out var bytes) ? File(bytes, "image/png") : NotFound();
+        return await ReadImageAsync(artifactRef, ct);
+    }
+
+    private async Task<IActionResult> ReadImageAsync(string artifactRef, CancellationToken ct)
+    {
+        try
+        {
+            var bytes = await _store.ReadAsync(artifactRef, ct);
+            return bytes == null ? NotFound() : File(bytes, "image/png");
+        }
+        catch (Exception ex) when (ex is NpgsqlException or TimeoutException)
+        {
+            Response.Headers["Cache-Control"] = "no-store";
+            return StatusCode(StatusCodes.Status503ServiceUnavailable);
+        }
     }
 }

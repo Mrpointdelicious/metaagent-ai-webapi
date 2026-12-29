@@ -471,11 +471,13 @@ public sealed class AssessmentToolService : IAssessmentToolService
         if (!_artifacts.IsConfigured)
             return Response<AssessmentReportArtifactDto>(tool, requestId, ToolStatuses.Unavailable, null, new[] { "ASSESSMENT_REPORT_STORE_NOT_CONFIGURED" });
         var reference = _artifacts.CreateArtifactRef(context.PatientRef, "assessment:" + string.Join("|", data.Records.Select(r => r.AssessmentRef)), data.SourceSnapshot, _options.ReportTemplateVersion);
+        var segments = AI_WebApi.Services.AITools.PatientContext.RecordTenantPresentation.Segments(data, context.Access);
         string? reportText;
         try
         {
             reportText = await PatientReportRendering.EnsureAsync(
                 _renderer, _artifacts, reference, () => BuildHtml(data),
+                PatientReportRendering.Metadata(context, segments, longitudinal ? "assessment_trend" : "assessment_single", _options.ReportTemplateVersion),
                 PatientReportLayout.Assessment, request.IncludeReportText, cancellationToken);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
@@ -485,7 +487,7 @@ public sealed class AssessmentToolService : IAssessmentToolService
         return Response(tool, requestId, analysis.Status, new AssessmentReportArtifactDto
         {
             ReportText = reportText,
-            TenantSegments = AI_WebApi.Services.AITools.PatientContext.RecordTenantPresentation.Segments(data, context.Access),
+            TenantSegments = segments,
             ArtifactRef = reference, ImageUrl = url, DisplayMarkdown = $"![线上量表记录]({url})", SourceSnapshot = data.SourceSnapshot,
             TemplateVersion = _options.ReportTemplateVersion, StorageMode = _artifacts.StorageMode
         }, analysis.ReasonCodes);

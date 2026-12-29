@@ -8,6 +8,9 @@ using AI_WebApi.Services.AITools.IReGo;
 using AI_WebApi.Services.AITools.IReTour;
 using AI_WebApi.Services.AITools.HospitalOperations;
 using AI_WebApi.Services.AITools.PatientContext;
+using AI_WebApi.Model.AITools;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Options;
 using System.Reflection;
 
 namespace AI_WebApi.Extensions.ServiceExtensions
@@ -32,6 +35,7 @@ namespace AI_WebApi.Extensions.ServiceExtensions
 
             var assemblysServices = Assembly.LoadFrom(servicesDllFile);
             builder.RegisterAssemblyTypes(assemblysServices)
+                .Where(type => !typeof(IIReGoReportArtifactStore).IsAssignableFrom(type))
                 .AsImplementedInterfaces()
                 .InstancePerDependency()
                 .PropertiesAutowired();
@@ -55,9 +59,17 @@ namespace AI_WebApi.Extensions.ServiceExtensions
                 .SingleInstance();
             builder.RegisterType<PatientAccessContextAccessor>()
                 .As<IPatientAccessContextAccessor>().InstancePerLifetimeScope();
-            builder.RegisterType<FileSystemIReGoReportArtifactStore>()
-                .As<IIReGoReportArtifactStore>()
-                .SingleInstance();
+            builder.Register<IIReGoReportArtifactStore>(scope =>
+            {
+                var options = scope.Resolve<IOptions<IReGoToolOptions>>();
+                var mode = options.Value.ReportImage.Mode;
+                if (string.Equals(mode, "PostgreSQL", StringComparison.OrdinalIgnoreCase))
+                    return new PostgreSqlReportArtifactStore(options,
+                        scope.Resolve<IConfiguration>().GetConnectionString("PatientReports"));
+                if (string.Equals(mode, "DurableFileSystem", StringComparison.OrdinalIgnoreCase))
+                    return new FileSystemIReGoReportArtifactStore(options);
+                throw new InvalidOperationException("Unsupported IReGoTools:ReportImage:Mode.");
+            }).As<IIReGoReportArtifactStore>().SingleInstance().AutoActivate();
             builder.RegisterType<PlaywrightIReGoReportImageRenderer>()
                 .As<IIReGoReportImageRenderer>()
                 .SingleInstance();

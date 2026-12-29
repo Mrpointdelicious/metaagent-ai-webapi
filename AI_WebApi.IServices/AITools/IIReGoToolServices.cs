@@ -223,6 +223,10 @@ public interface IPatientReportTextRenderer : IIReGoReportImageRenderer
         CancellationToken cancellationToken);
 }
 
+public sealed record PatientReportMetadata(
+    int PatientId, int? BusinessId, int[]? TenantIds, string? DataScope,
+    string? ScopeFingerprint, string ReportType, string TemplateVersion);
+
 public interface IIReGoReportArtifactStore
 {
     bool IsConfigured { get; }
@@ -235,7 +239,9 @@ public interface IIReGoReportArtifactStore
         string templateVersion);
 
     bool TryGet(string artifactRef, out byte[] bytes);
-    void Store(string artifactRef, byte[] bytes);
+    Task<byte[]?> ReadAsync(string artifactRef, CancellationToken ct);
+    Task<bool> TryReuseAsync(string artifactRef, PatientReportMetadata metadata, CancellationToken ct);
+    Task StoreAsync(string artifactRef, byte[] bytes, PatientReportMetadata metadata, CancellationToken ct);
     string IssueAccessToken(string artifactRef, DateTimeOffset expiresAt);
     ReportImageAccessResult Resolve(string token);
     ReportImageAccessResult ResolveArtifact(string artifactRef);

@@ -77,6 +77,18 @@ public sealed class EphemeralIReGoReportArtifactStore : IIReGoReportArtifactStor
         return false;
     }
 
+    public Task<byte[]?> ReadAsync(string artifactRef, CancellationToken ct) =>
+        Task.FromResult(TryGet(artifactRef, out var bytes) ? bytes : null);
+    public Task<bool> TryReuseAsync(string artifactRef, PatientReportMetadata metadata, CancellationToken ct) =>
+        Task.FromResult(TryGet(artifactRef, out _));
+
+    public Task StoreAsync(string artifactRef, byte[] bytes, PatientReportMetadata metadata, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        Store(artifactRef, bytes);
+        return Task.CompletedTask;
+    }
+
     public void Store(string artifactRef, byte[] bytes)
     {
         if (bytes.Length == 0 || bytes.Length > _maxImageBytes)

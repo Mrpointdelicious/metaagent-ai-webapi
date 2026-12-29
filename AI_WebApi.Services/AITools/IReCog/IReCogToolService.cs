@@ -143,11 +143,13 @@ public sealed class IReCogToolService : IIReCogToolService
             return Response<IReTourSingleSessionReportArtifactDto>(tool, requestId, ToolStatuses.Unavailable, null, new[] { "IRECOG_SOURCE_CHANGED" });
         if (!_artifacts.IsConfigured) return Response<IReTourSingleSessionReportArtifactDto>(tool, requestId, ToolStatuses.Unavailable, null, new[] { "IRECOG_REPORT_STORE_NOT_CONFIGURED" });
         var reference = _artifacts.CreateArtifactRef(context.PatientRef, "irecog:" + string.Join("|", data.Sessions.Select(s => s.SessionRef)), data.SourceSnapshot, _options.ReportTemplateVersion);
+        var segments = AI_WebApi.Services.AITools.PatientContext.RecordTenantPresentation.Segments(data, context.Access);
         string? reportText;
         try
         {
             reportText = await PatientReportRendering.EnsureAsync(
                 _renderer, _artifacts, reference, () => BuildHtml(data),
+                PatientReportRendering.Metadata(context, segments, longitudinal ? "irecog_trend" : "irecog_single", _options.ReportTemplateVersion),
                 PatientReportLayout.IReCog, request.IncludeReportText, cancellationToken);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
@@ -157,7 +159,7 @@ public sealed class IReCogToolService : IIReCogToolService
         return Response(tool, requestId, ToolStatuses.Partial, new IReTourSingleSessionReportArtifactDto
         {
             ReportText = reportText,
-            TenantSegments = AI_WebApi.Services.AITools.PatientContext.RecordTenantPresentation.Segments(data, context.Access),
+            TenantSegments = segments,
             ArtifactRef = reference, ImageUrl = url, DisplayMarkdown = $"![IReCog测评记录汇总]({url})",
             SourceSnapshot = data.SourceSnapshot, TemplateVersion = _options.ReportTemplateVersion, StorageMode = _artifacts.StorageMode
         }, analysis.ReasonCodes);
