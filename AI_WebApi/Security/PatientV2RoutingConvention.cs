@@ -8,7 +8,7 @@ public sealed class PatientV2RoutingConvention : IApplicationModelConvention
 {
     public const string GroupName = "ai-patient-tools-v2";
     private static readonly HashSet<string> Controllers = new(StringComparer.Ordinal)
-    { "IReGoTools", "IReTourTools", "IReCogTools", "AssessmentTools", "PatientToolFamilies", "PatientLayerTools", "WearableHealthTools" };
+    { "IReGoTools", "IReTourTools", "IReCogTools", "AssessmentTools", "PatientToolFamilies", "PatientLayerTools" };
 
     public void Apply(ApplicationModel application)
     {

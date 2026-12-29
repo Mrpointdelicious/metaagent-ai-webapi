@@ -27,12 +27,6 @@ public sealed class DifyToolSecurityOperationFilter : IOperationFilter
             var family = PatientToolFamilies.Find(operation.OperationId);
             operation.Tags = new List<OpenApiTag> { new() { Name = family?.ObjectType ?? "patient" } };
             operation.Summary = "患者工具：" + operation.OperationId;
-            if (family?.ObjectType == "wearable")
-            {
-                operation.Description = "仅患者本人可用。由后端注入 system_context，按已有身份和机构权限只读查询华为健康。" +
-                    "状态仅返回绑定、授权与同步概况。汇总按自然日、周或月统计，逐日明细最多查询 31 天，缺失值不按零处理。";
-                return;
-            }
             operation.Description = "统一契约 2.0.0。身份类型显式区分 project_user_id/login_name，登录名保留前导零。" +
                 "system_context 由业务后端和 Dify 运行时注入：user 为已登录主体，identity_context_token 为绑定该主体及入口账号的短期签名凭证。" +
                 "模型不得填写身份凭据、患者编号列表或租户编号。患者/学生本人默认 all_tenants，只查该全局账号；医生代查必须使用 current_tenant，按记录机构过滤。" +
